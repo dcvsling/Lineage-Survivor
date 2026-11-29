@@ -75,15 +75,20 @@ function render(){
     glyph(spec.glyph,f.x+Math.cos(f.angle)*offset,f.y+Math.sin(f.angle)*offset-12/scale,spec.color,scale);
   }
   for(const e of game.enemies){
-    if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
-      ctx.strokeStyle='#ffa166';ctx.lineWidth=1.4/scale;ctx.beginPath();ctx.arc(e.x,e.y,15/scale,0,2*Math.PI);ctx.stroke();
-    }
     glyph(e.type==='wolf'?'狼':'影',e.x,e.y,e.hit?'#fff2cc':e.type==='wolf'?'#ffab9b':'#cdb7ff',scale);
-    const barW=18/scale,barY=e.y+16/scale;
+  }
+  glyph('暮',game.player.x,game.player.y,game.invulnerable?'#fff2cc':'#a7f3a4',scale,28);
+  // Status indicators are composited after all actor text, never hidden by glyph paint.
+  for(const e of game.enemies){
+    const barW=18/scale,barY=e.y+19/scale;
     ctx.fillStyle='#080f0b';ctx.fillRect(e.x-barW/2,barY,barW,3/scale);
     ctx.fillStyle='#f08c79';ctx.fillRect(e.x-barW/2,barY,barW*e.hp/e.maxHp,3/scale);
   }
-  glyph('暮',game.player.x,game.player.y,game.invulnerable?'#fff2cc':'#a7f3a4',scale,28);
+  for(const e of game.enemies){
+    if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
+      ctx.strokeStyle='#ffa166';ctx.lineWidth=2/scale;ctx.beginPath();ctx.arc(e.x,e.y,17/scale,0,2*Math.PI);ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 function frame(now){
