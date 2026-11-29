@@ -1,0 +1,97 @@
+import {WordBattle,WORDS,ARENA} from './model.js';
+const $=id=>document.getElementById(id);
+const canvas=$('arena'),ctx=canvas.getContext('2d');
+const keys=new Set(),pointers=new Map();
+let game=null,last=performance.now();
+const directions={left:['a','arrowleft'],right:['d','arrowright'],up:['w','arrowup'],down:['s','arrowdown']};
+const pressed=dir=>directions[dir].some(key=>keys.has(key))||[...pointers.values()].includes(dir);
+function begin(){
+  game=new WordBattle();keys.clear();pointers.clear();last=performance.now();
+  $('intro').hidden=true;$('battle').hidden=false;sync();
+}
+$('start').onclick=begin;$('retry').onclick=begin;
+for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
+for(const button of document.querySelectorAll('[data-word]'))button.onclick=()=>{game?.select(button.dataset.word);sync();};
+for(const button of document.querySelectorAll('[data-dir]')){
+  button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);pointers.set(e.pointerId,button.dataset.dir);};
+  button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>pointers.delete(e.pointerId);
+}
+window.addEventListener('keydown',e=>{
+  if(!game||game.status!=='playing')return;
+  const key=e.key.toLowerCase();
+  if(Object.values(directions).flat().includes(key)){e.preventDefault();keys.add(key);}
+  if(key==='1'||key==='2'){game.select(key==='1'?'slash':'pierce');sync();}
+});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
+document.addEventListener('visibilitychange',()=>{keys.clear();pointers.clear();last=performance.now();});
+function sync(){
+  if(!game)return;
+  $('wave').textContent='魔潮 '+game.wave+'/3';$('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
+  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent='擊倒 '+game.kills;
+  $('last').textContent=game.lastHit?WORDS[game.lastHit.word].glyph+' 命中 '+game.lastHit.count+' 名':'移動避開敵人';
+  const word=WORDS[game.combat.word];
+  $('active').textContent=word.glyph+' · '+(game.combat.word==='slash'?'近身扇面':'直線貫穿');
+  $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
+  $('result').textContent=game.status==='victory'?'暮林試煉完成':'暮林吞沒了你';
+  for(const button of document.querySelectorAll('[data-word]')){
+    button.disabled=game.status!=='playing'||(button.dataset.word==='pierce'&&!game.combat.focus);
+    button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
+  }
+}
+const fontFamily='"Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';
+function glyph(text,x,y,color,scale,size=26){
+  ctx.font='700 '+(size/scale)+'px '+fontFamily;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.lineWidth=3/scale;ctx.strokeStyle='#0a120d';ctx.strokeText(text,x,y);
+  ctx.fillStyle=color;ctx.fillText(text,x,y);
+}
+function render(){
+  if(!game)return;
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#0b130e';ctx.fillRect(0,0,w,h);
+  const scale=Math.min((w-8)/ARENA.width,(h-8)/ARENA.height);
+  ctx.translate((w-ARENA.width*scale)/2,(h-ARENA.height*scale)/2);ctx.scale(scale,scale);
+  ctx.save();ctx.beginPath();ctx.rect(0,0,ARENA.width,ARENA.height);ctx.clip();
+  ctx.fillStyle='#162a1d';ctx.fillRect(0,0,ARENA.width,ARENA.height);
+  ctx.strokeStyle='#38513a';ctx.lineWidth=.4;
+  for(let x=0;x<=ARENA.width;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,ARENA.height);ctx.stroke();}
+  for(let y=0;y<=ARENA.height;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(ARENA.width,y);ctx.stroke();}
+  const f=game.effect;
+  if(f){
+    const spec=WORDS[f.word],progress=f.age/f.duration;
+    ctx.save();ctx.translate(f.x,f.y);ctx.rotate(f.angle);
+    ctx.fillStyle=spec.color+'29';ctx.strokeStyle=spec.color;ctx.lineWidth=1.5;
+    ctx.beginPath();
+    if(f.word==='slash'){ctx.moveTo(0,0);ctx.arc(0,0,spec.range,-spec.halfAngle,spec.halfAngle);ctx.closePath();}
+    else ctx.rect(0,-spec.halfWidth,spec.range,spec.halfWidth*2);
+    ctx.fill();ctx.stroke();ctx.restore();
+    const offset=f.word==='slash'?spec.range*.78:24+(spec.range-24)*progress;
+    // Attack text stays upright even when the hit region rotates.
+    glyph(spec.glyph,f.x+Math.cos(f.angle)*offset,f.y+Math.sin(f.angle)*offset-12/scale,spec.color,scale);
+  }
+  for(const e of game.enemies){
+    if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
+      ctx.strokeStyle='#ffa166';ctx.lineWidth=1.4/scale;ctx.beginPath();ctx.arc(e.x,e.y,15/scale,0,2*Math.PI);ctx.stroke();
+    }
+    glyph(e.type==='wolf'?'狼':'影',e.x,e.y,e.hit?'#fff2cc':e.type==='wolf'?'#ffab9b':'#cdb7ff',scale);
+    const barW=18/scale,barY=e.y+16/scale;
+    ctx.fillStyle='#080f0b';ctx.fillRect(e.x-barW/2,barY,barW,3/scale);
+    ctx.fillStyle='#f08c79';ctx.fillRect(e.x-barW/2,barY,barW*e.hp/e.maxHp,3/scale);
+  }
+  glyph('暮',game.player.x,game.player.y,game.invulnerable?'#fff2cc':'#a7f3a4',scale,28);
+  ctx.restore();
+}
+function frame(now){
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(game&&!document.hidden){
+    game.update(dt,{x:Number(pressed('right'))-Number(pressed('left')),y:Number(pressed('down'))-Number(pressed('up'))});
+    sync();render();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
