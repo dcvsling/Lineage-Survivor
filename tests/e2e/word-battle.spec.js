@@ -7,7 +7,21 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await page.setViewportSize(viewport);
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.addInitScript(()=>{
-      window.wordGlyphs={};
+      window.wordGlyphs={};window.wordWarningPixels=0;
+      const nativeStroke=CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.stroke=function(...args){
+        const result=nativeStroke.apply(this,args);
+        // The orange contact warning is composited after actor glyphs.
+        if(this.canvas.id==='arena'&&this.strokeStyle==='#ffa166'&&!window.wordWarningPixels){
+          const bytes=this.getImageData(0,0,this.canvas.width,this.canvas.height).data;
+          let count=0;
+          for(let i=0;i<bytes.length;i+=4){
+            if(Math.abs(bytes[i]-255)<18&&Math.abs(bytes[i+1]-161)<18&&Math.abs(bytes[i+2]-102)<18)count++;
+          }
+          if(count>10)window.wordWarningPixels=count;
+        }
+        return result;
+      };
       const native=CanvasRenderingContext2D.prototype.fillText;
       CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
         const result=native.call(this,text,x,y,...args);
@@ -37,6 +51,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await expect(page).toHaveURL(/word-battle\/$/);
     await page.getByRole('button',{name:'進入字戰'}).click();
     await expect(page.locator('#arena')).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>window.wordWarningPixels)).toBeGreaterThan(10);
     await expect(page.locator('#last')).toHaveText('斬 命中 2 名');
     await expect(page.locator('#choice')).toBeVisible();
     await testInfo.attach('slash-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
