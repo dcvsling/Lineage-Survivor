@@ -40,7 +40,7 @@ export class WordBattle {
     const t=this.player.y<=ARENA.height/2?1:-1;
     if(this.wave===1){
       this.spawn(s*32,0,'wolf',1,8);
-      this.spawn(s*45,t*24,'shade',1,8);
+      this.spawn(s*45,t*32,'shade',1,8);
     }else if(this.wave===2){
       this.spawn(s*52,0,'wolf',2,10);
       this.spawn(s*104,0,'shade',2,10);
