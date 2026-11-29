@@ -1,0 +1,108 @@
+import {ComponentWorld, createPlayerEntity, createEnemyEntity} from '../ecs.js';
+
+export const ARENA = Object.freeze({width:320,height:220});
+export const WORDS = Object.freeze({
+  slash:Object.freeze({glyph:'斬',range:65,halfAngle:Math.PI/3,cooldown:.85,color:'#ffd580'}),
+  pierce:Object.freeze({glyph:'穿',range:126,halfWidth:9,cooldown:1.05,color:'#8ce8ee'})
+});
+const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
+
+// Target centres determine the hit region; collision radius remains independent of text.
+export function wordHits(word, origin, angle, target) {
+  const dx=target.x-origin.x,dy=target.y-origin.y;
+  const along=dx*Math.cos(angle)+dy*Math.sin(angle);
+  const across=-dx*Math.sin(angle)+dy*Math.cos(angle);
+  const spec=WORDS[word];
+  if(word==='slash') return Math.hypot(dx,dy)<=spec.range && along>=Math.hypot(dx,dy)*Math.cos(spec.halfAngle)-1e-9;
+  if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
+  return false;
+}
+
+export class WordBattle {
+  constructor(){
+    this.world=new ComponentWorld();
+    const {id,player}=createPlayerEntity(this.world,{x:105,y:110,radius:8,hp:6,maxHp:6,speed:75,facing:0});
+    this.playerId=id;this.player=player;
+    this.combat=this.world.addComponent(id,'wordCombat',{word:'slash',focus:null,cooldown:.65});
+    this.enemies=[];this.nextEnemy=1;this.wave=1;this.kills=0;this.time=0;
+    this.status='playing';this.effect=null;this.lastHit=null;this.invulnerable=0;
+    this.spawnWave();
+  }
+  spawn(dx,dy,type,hp,speed){
+    const {enemy}=createEnemyEntity(this.world,{id:this.nextEnemy++,type,
+      x:clamp(this.player.x+dx,12,ARENA.width-12),y:clamp(this.player.y+dy,12,ARENA.height-12),
+      radius:8,hp,maxHp:hp,speed,hit:0});
+    this.enemies.push(enemy);
+  }
+  spawnWave(){
+    const s=this.player.x<=ARENA.width/2?1:-1;
+    const t=this.player.y<=ARENA.height/2?1:-1;
+    if(this.wave===1){
+      this.spawn(s*32,0,'wolf',1,8);
+      this.spawn(s*45,t*24,'shade',1,8);
+    }else if(this.wave===2){
+      this.spawn(s*52,0,'wolf',2,10);
+      this.spawn(s*104,0,'shade',2,10);
+      this.spawn(s*73,t*36,'wolf',2,10);
+    }else{
+      this.spawn(s*90,0,'wolf',3,22);
+      this.spawn(s*130,t*32,'shade',2,18);
+      this.spawn(-s*70,t*58,'wolf',3,20);
+      this.spawn(s*38,-t*82,'shade',2,18);
+      this.spawn(-s*90,-t*42,'wolf',2,22);
+    }
+    this.combat.cooldown=.65;
+  }
+  choose(focus){
+    if(this.status!=='upgrade'||!Object.hasOwn(WORDS,focus))return false;
+    this.combat.focus=focus;this.combat.word=focus;this.wave=2;
+    this.effect=null;this.status='playing';this.spawnWave();return true;
+  }
+  select(word){
+    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word==='pierce'))return false;
+    this.combat.word=word;return true; // switching does not bypass cadence
+  }
+  cast(){
+    const p=this.player,word=this.combat.word,spec=WORDS[word];
+    const nearest=this.enemies.reduce((best,e)=>!best||distance(p,e)<distance(p,best)?e:best,null);
+    if(!nearest)return;
+    const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
+    p.facing=angle;
+    const hits=this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
+    this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
+    if(hits.length)this.lastHit={word,count:hits.length};
+    for(const e of hits){e.hp=Math.max(0,e.hp-(this.combat.focus===word?2:1));e.hit=.2;}
+    this.combat.cooldown=spec.cooldown;
+    for(const e of this.enemies.filter(e=>e.hp===0)){this.world.destroyEntity(e.ecsEntityId);this.kills++;}
+    this.enemies=this.enemies.filter(e=>e.hp>0);
+  }
+  update(dt,input={x:0,y:0}){
+    if(this.status!=='playing')return;
+    dt=clamp(dt,0,.05);this.time+=dt;
+    const p=this.player,n=Math.max(1,Math.hypot(input.x,input.y));
+    p.x=clamp(p.x+input.x/n*p.speed*dt,12,ARENA.width-12);
+    p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);
+    this.invulnerable=Math.max(0,this.invulnerable-dt);
+    if(this.effect){this.effect.age+=dt;if(this.effect.age>=this.effect.duration)this.effect=null;}
+    for(const e of this.enemies){
+      const d=distance(p,e);
+      if(d>p.radius+e.radius){
+        const step=Math.min(e.speed*dt,d-p.radius-e.radius);
+        e.x+=(p.x-e.x)/d*step;e.y+=(p.y-e.y)/d*step;
+      }
+      e.hit=Math.max(0,e.hit-dt);
+      if(distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
+        p.hp--;this.invulnerable=.9;
+        if(p.hp<=0){this.status='dead';return;}
+      }
+    }
+    this.combat.cooldown-=dt;
+    if(this.combat.cooldown<=0)this.cast();
+    if(this.enemies.length===0){
+      if(this.wave===1)this.status='upgrade';
+      else if(this.wave===2){this.wave=3;this.spawnWave();}
+      else this.status='victory';
+    }
+  }
+}
