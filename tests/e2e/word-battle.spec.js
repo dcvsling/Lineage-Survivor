@@ -86,3 +86,102 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     expect(errors).toEqual([]);
   });
 }
+
+test.describe('word battle mobile touch input',()=>{
+  test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
+  for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+    test('touch hold, release, cancel and select 穿 '+viewport.width,async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      // Observe the actual player draw call, not a production debug API or a simulated position.
+      await page.addInitScript(()=>{
+        window.wordPlayerFrame=null;window.wordTouchEvents=[];
+        const fill=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+          const result=fill.call(this,text,x,y,...args);
+          if(this.canvas.id==='arena'&&text==='暮'){
+            window.wordPlayerFrame={x,y,n:(window.wordPlayerFrame?.n??0)+1};
+          }
+          return result;
+        };
+        for(const type of ['pointerdown','pointerup','pointercancel']){
+          document.addEventListener(type,e=>{
+            if(e.pointerType==='touch'&&e.target.closest?.('[data-dir="right"]'))window.wordTouchEvents.push(type);
+          },true);
+        }
+      });
+      // Control only time, not the model or inputs; run real animation frames between native touch events.
+      await page.clock.install();
+      await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();
+      await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      const client=await page.context().newCDPSession(page);
+      // Same Chromium Input.dispatchTouchEvent path as touch.spec.js.
+      const dispatch=(type,points=[])=>client.send('Input.dispatchTouchEvent',{
+        type,touchPoints:points.map(({x,y})=>({x,y,radiusX:1,radiusY:1,force:1}))
+      });
+      const centre=async locator=>{
+        await locator.scrollIntoViewIfNeeded();
+        const b=await locator.boundingBox();expect(b).not.toBeNull();
+        return {x:b.x+b.width/2,y:b.y+b.height/2};
+      };
+      const tap=async locator=>{
+        await dispatch('touchStart',[await centre(locator)]);
+        await dispatch('touchEnd');
+        await page.clock.runFor(32);
+      };
+      const position=()=>page.evaluate(()=>window.wordPlayerFrame);
+      try{
+        await tap(page.getByRole('button',{name:'進入字戰'}));
+        await expect(page.locator('#arena')).toBeVisible();
+        const right=page.getByRole('button',{name:'向右'});
+        await expect(right).toHaveCSS('touch-action','none');
+        const before=await position();expect(before).not.toBeNull();
+        for(const ending of ['touchEnd','touchCancel']){
+          const start=await position();
+          await dispatch('touchStart',[await centre(right)]);
+          await page.clock.runFor(128);
+          const moving=await position();
+          expect(moving.x).toBeGreaterThan(start.x+5);
+          expect(moving.y).toBeCloseTo(start.y,5);
+          await dispatch(ending);
+          await page.clock.runFor(112);
+          const stopped=await position();
+          expect(stopped.n).toBeGreaterThan(moving.n+3);
+          expect(stopped.x).toBeCloseTo(moving.x,5);
+          expect(stopped.y).toBeCloseTo(moving.y,5);
+          // A frozen upgrade or dead run must not count as stopping input.
+          await expect(page.locator('#choice')).toBeHidden();
+          await expect(page.locator('#end')).toBeHidden();
+        }
+        expect(await page.evaluate(()=>window.wordTouchEvents)).toEqual(['pointerdown','pointerup','pointerdown','pointercancel']);
+        await page.clock.runFor(1800);
+        await expect(page.locator('#choice')).toBeVisible();
+        await tap(page.getByRole('button',{name:'斬精進 · 扇面傷害 2'}));
+        await expect(page.locator('[data-word=slash]')).toHaveAttribute('aria-pressed','true');
+        await tap(page.getByRole('button',{name:'穿：直線貫穿'}));
+        await expect(page.locator('[data-word=pierce]')).toHaveAttribute('aria-pressed','true');
+        await expect(page.locator('#active')).toContainText('直線貫穿');
+        await page.clock.runFor(720);
+        await expect(page.locator('#last')).toHaveText('穿 命中 2 名');
+        // Slash was focused, so two aligned enemies take one damage each and survive.
+        await expect(page.locator('#remaining')).toHaveText('敵人 3');
+        await testInfo.attach('touch-pierce-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      }finally{
+        await dispatch('touchCancel').catch(()=>{});
+        await client.detach();
+      }
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();
+      await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await expect(page.locator('#equipment')).toContainText('武器 ＋2');
+      expect(await stored()).toEqual([primary,backup]);
+      expect(errors).toEqual([]);
+    });
+  }
+});
