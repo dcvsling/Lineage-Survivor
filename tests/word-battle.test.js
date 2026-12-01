@@ -19,7 +19,7 @@ test('穿 hits both aligned enemies, excludes an adjacent side and rear target',
   assert.equal(wordHits('pierce',origin,Math.PI/2,{x:10,y:110}),true);
 });
 function advance(game,seconds){for(let i=0;i<Math.ceil(seconds/.05);i++)game.update(.05);}
-test('ordinary short run unlocks both words and actual ECS attacks remove aligned targets',()=>{
+test('ordinary short run unlocks words and actual ECS attacks remove aligned targets',()=>{
   const game=new WordBattle();
   assert.equal(game.select('pierce'),false);
   advance(game,.8);
@@ -98,4 +98,31 @@ test('燃 focus doubles each tick, cleans ECS on death and does not attach outsi
   for(const e of other){e.x=game.player.x+100;e.y=game.player.y;}
   game.cast();
   assert.equal([...game.world.query('wordBurn')].length,0);
+});
+
+
+test('recent cast records a miss after switching from a successful pierce without changing hit history',()=>{
+  const game=new WordBattle();advance(game,.8);
+  assert.equal(game.choose('pierce'),true);advance(game,.75);
+  assert.deepEqual(game.lastCast,{word:'pierce',count:2});
+  assert.equal(game.enemies.length,1);
+  const survivor=game.enemies[0], hp=survivor.hp;
+  assert.equal(game.select('slash'),true);
+  assert.deepEqual(game.lastCast,{word:'pierce',count:2});
+  for(let i=0;i<21;i++)game.update(.05,{x:-1,y:0});
+  assert.equal(game.effect.word,'slash');
+  assert.deepEqual(game.lastCast,{word:'slash',count:0});
+  assert.deepEqual(game.lastHit,{word:'pierce',count:2});
+  assert.equal(survivor.hp,hp);
+  assert.equal(game.status,'playing');
+});
+test('failed burn attachment is a cast result and does not replace hit history or refresh the status',()=>{
+  const game=new WordBattle();advance(game,.8);game.choose('burn');game.cast();
+  const target=game.enemies[0],status=game.burnOf(target);
+  assert.deepEqual(game.lastCast,{word:'burn',count:1});
+  game.cast();
+  assert.deepEqual(game.lastCast,{word:'burn',count:0});
+  assert.deepEqual(game.lastHit,{word:'burn',count:1});
+  assert.equal(game.burnOf(target),status);
+  assert.equal(status.remainingTicks,3);
 });

@@ -28,7 +28,7 @@ export class WordBattle {
     this.playerId=id;this.player=player;
     this.combat=this.world.addComponent(id,'wordCombat',{word:'slash',focus:null,cooldown:.65});
     this.enemies=[];this.nextEnemy=1;this.wave=1;this.kills=0;this.time=0;
-    this.status='playing';this.effect=null;this.lastHit=null;this.invulnerable=0;
+    this.status='playing';this.effect=null;this.lastHit=null;this.lastCast=null;this.invulnerable=0;
     this.spawnWave();
   }
   spawn(dx,dy,type,hp,speed){
@@ -75,7 +75,8 @@ export class WordBattle {
       ? (nearest.hp>0&&wordHits(word,p,angle,nearest)&&!this.burnOf(nearest)?[nearest]:[])
       : this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
     this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
-    if(hits.length)this.lastHit={word,count:hits.length};
+    this.lastCast={word,count:hits.length};
+    if(hits.length)this.lastHit={...this.lastCast};
     for(const e of hits){
       const damage=this.combat.focus===word?2:1;
       if(word==='burn'){
