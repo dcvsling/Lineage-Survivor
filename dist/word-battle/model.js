@@ -3,7 +3,8 @@ import {ComponentWorld, createPlayerEntity, createEnemyEntity} from '../ecs.js';
 export const ARENA = Object.freeze({width:320,height:220});
 export const WORDS = Object.freeze({
   slash:Object.freeze({glyph:'斬',range:65,halfAngle:Math.PI/3,cooldown:.85,color:'#ffd580'}),
-  pierce:Object.freeze({glyph:'穿',range:126,halfWidth:9,cooldown:1.05,color:'#8ce8ee'})
+  pierce:Object.freeze({glyph:'穿',range:126,halfWidth:9,cooldown:1.05,color:'#8ce8ee'}),
+  burn:Object.freeze({glyph:'燃',range:95,cooldown:1.45,interval:.4,ticks:3,color:'#ff9869'})
 });
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
@@ -16,6 +17,7 @@ export function wordHits(word, origin, angle, target) {
   const spec=WORDS[word];
   if(word==='slash') return Math.hypot(dx,dy)<=spec.range && along>=Math.hypot(dx,dy)*Math.cos(spec.halfAngle)-1e-9;
   if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
+  if(word==='burn') return Math.hypot(dx,dy)<=spec.range;
   return false;
 }
 
@@ -60,7 +62,7 @@ export class WordBattle {
     this.effect=null;this.status='playing';this.spawnWave();return true;
   }
   select(word){
-    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word==='pierce'))return false;
+    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word!=='slash'))return false;
     this.combat.word=word;return true; // switching does not bypass cadence
   }
   cast(){
@@ -69,13 +71,40 @@ export class WordBattle {
     if(!nearest)return;
     const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
     p.facing=angle;
-    const hits=this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
+    const hits=word==='burn'
+      ? (nearest.hp>0&&wordHits(word,p,angle,nearest)&&!this.burnOf(nearest)?[nearest]:[])
+      : this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
     this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
     if(hits.length)this.lastHit={word,count:hits.length};
-    for(const e of hits){e.hp=Math.max(0,e.hp-(this.combat.focus===word?2:1));e.hit=.2;}
+    for(const e of hits){
+      const damage=this.combat.focus===word?2:1;
+      if(word==='burn'){
+        // Attach to the target, not the currently selected word. No immediate damage or stacking.
+        this.world.addComponent(e.ecsEntityId,'wordBurn',{remainingTicks:spec.ticks,untilTick:spec.interval,damage});
+        this.effect.target={x:e.x,y:e.y};
+      }else{e.hp=Math.max(0,e.hp-damage);e.hit=.2;}
+    }
     this.combat.cooldown=spec.cooldown;
+    this.removeDead();
+  }
+  burnOf(enemy){return this.world.getComponent(enemy.ecsEntityId,'wordBurn');}
+  removeDead(){
     for(const e of this.enemies.filter(e=>e.hp===0)){this.world.destroyEntity(e.ecsEntityId);this.kills++;}
     this.enemies=this.enemies.filter(e=>e.hp>0);
+  }
+  updateBurns(dt){
+    let killed=false;
+    for(const e of this.enemies){
+      const burn=this.burnOf(e);if(!burn)continue;
+      burn.untilTick-=dt;
+      while(burn.remainingTicks>0&&burn.untilTick<=1e-9&&e.hp>0){
+        e.hp=Math.max(0,e.hp-burn.damage);e.hit=.2;
+        burn.remainingTicks--;burn.untilTick+=WORDS.burn.interval;
+      }
+      if(!burn.remainingTicks||e.hp===0)this.world.removeComponent(e.ecsEntityId,'wordBurn');
+      if(e.hp===0)killed=true;
+    }
+    if(killed)this.removeDead();
   }
   update(dt,input={x:0,y:0}){
     if(this.status!=='playing')return;
@@ -97,6 +126,7 @@ export class WordBattle {
         if(p.hp<=0){this.status='dead';return;}
       }
     }
+    this.updateBurns(dt);
     this.combat.cooldown-=dt;
     if(this.combat.cooldown<=0)this.cast();
     if(this.enemies.length===0){

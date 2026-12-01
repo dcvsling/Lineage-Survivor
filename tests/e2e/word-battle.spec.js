@@ -185,3 +185,81 @@ test.describe('word battle mobile touch input',()=>{
     });
   }
 });
+
+test.describe('word battle timed burn',()=>{
+  test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2,viewport:{width:390,height:780}});
+  test('normal camp unlocks 燃, ticks visibly and survives switching',async({page},testInfo)=>{
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      window.burnGlyphs={};
+      const fill=CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+        const result=fill.call(this,text,x,y,...args);
+        if(this.canvas.id==='arena'&&/^燃[123]$/.test(text)&&!window.burnGlyphs[text]){
+          const t=this.getTransform(),cx=t.a*x+t.c*y+t.e,cy=t.b*x+t.d*y+t.f;
+          const dpr=Math.min(2,devicePixelRatio||1),r=24*dpr;
+          const left=Math.max(0,Math.floor(cx-r)),top=Math.max(0,Math.floor(cy-r));
+          const width=Math.min(this.canvas.width-left,Math.ceil(2*r)),height=Math.min(this.canvas.height-top,Math.ceil(2*r));
+          if(width>0&&height>0){
+            const pixels=this.getImageData(left,top,width,height).data;
+            let count=0;for(let i=0;i<pixels.length;i+=4)if(Math.abs(pixels[i]-255)<18&&Math.abs(pixels[i+1]-152)<18&&Math.abs(pixels[i+2]-105)<18)count++;
+            if(count>10)window.burnGlyphs[text]=count;
+          }
+        }
+        return result;
+      };
+    });
+    await page.clock.install();
+    await page.goto('/');
+    await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+    await page.reload();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+    await expect(page).toHaveURL(/word-battle\/$/);
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+    const tap=async locator=>{
+      await locator.scrollIntoViewIfNeeded();
+      const b=await locator.boundingBox();expect(b).not.toBeNull();
+      await page.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);
+      await page.clock.runFor(32);
+    };
+    await tap(page.getByRole('button',{name:'進入字戰'}));
+    await expect(page.locator('[data-word=burn]')).toBeDisabled();
+    await page.clock.runFor(800);
+    await expect(page.locator('#choice')).toBeVisible();
+    await expect(page.locator('[data-focus=burn]')).toBeVisible();
+    await tap(page.getByRole('button',{name:'斬精進 · 扇面傷害 2'}));
+    await tap(page.getByRole('button',{name:'燃：單體持續傷害'}));
+    await expect(page.locator('[data-word=burn]')).toHaveAttribute('aria-pressed','true');
+    await page.clock.runFor(700);
+    await expect(page.locator('#last')).toHaveText('燃 附著 1 名');
+    await expect(page.locator('#burn-state')).toHaveText('燃燒 1 名 · 剩餘 3 跳');
+    await expect(page.locator('#remaining')).toHaveText('敵人 3');
+    await page.clock.runFor(400);
+    await expect(page.locator('#burn-state')).toHaveText('燃燒 1 名 · 剩餘 2 跳');
+    await expect(page.locator('#remaining')).toHaveText('敵人 3');
+    const glyphs=await page.evaluate(()=>window.burnGlyphs);
+    expect(glyphs['燃3']).toBeGreaterThan(10);
+    expect(glyphs['燃2']).toBeGreaterThan(10);
+    const masks=await page.evaluate(()=>{
+      const c=document.createElement('canvas');c.width=c.height=48;
+      const g=c.getContext('2d');g.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
+      return ['燃','\uFFFD','\u{10FFFF}'].map(ch=>{
+        g.clearRect(0,0,48,48);g.fillText(ch,24,24);
+        return Array.from(g.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');
+      });
+    });
+    expect(masks[0]).not.toBe(masks[1]);expect(masks[0]).not.toBe(masks[2]);
+    await testInfo.attach('burn-countdown',{body:await page.screenshot(),contentType:'image/png'});
+    await tap(page.getByRole('button',{name:'斬：近身扇面'}));
+    await page.clock.runFor(400);
+    await expect(page.locator('#burn-state')).toHaveText('');
+    await expect(page.locator('#remaining')).toHaveText('敵人 2');
+    const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+    expect(await stored()).toEqual([primary,backup]);
+    await page.getByRole('link',{name:'返回原版營地'}).tap();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    expect(await stored()).toEqual([primary,backup]);
+    expect(errors).toEqual([]);
+  });
+});

@@ -4,15 +4,15 @@
 <body>
 <header><div><strong>暮林遠征</strong><span>字戰試煉 · 原型</span></div><a href="../">返回原版營地</a></header>
 <main>
-<section id="intro"><h1>以字為刃</h1><p>你是「暮」。在狼與影的包圍中移動，自動瞄準最近的敵人。先試「斬」的近身扇面，再選擇精進方向，解鎖直線貫穿的「穿」。</p><p>本原型只有三波敵人，不讀取或寫入原版傳承。</p><button id="start">進入字戰</button></section>
+<section id="intro"><h1>以字為刃</h1><p>你是「暮」。在狼與影的包圍中移動，自動瞄準最近的敵人。先試「斬」的近身扇面，再選擇精進方向，解鎖直線貫穿的「穿」與單體持續傷害的「燃」。燃附著後每 0.4 秒扣血，共三跳；切換招式也不會停止燃燒。</p><p>本原型只有三波敵人，不讀取或寫入原版傳承。</p><button id="start">進入字戰</button></section>
 <section id="battle" hidden>
 <div id="hud"><span id="wave"></span><span id="hp"></span><span id="remaining"></span><span id="kills"></span></div>
 <canvas id="arena" aria-label="字戰戰場：暮是玩家，狼和影是敵人"></canvas>
-<div id="feedback"><span id="last">移動避開敵人</span><span id="active"></span></div>
-<section id="choice" hidden aria-label="字義精進"><strong>字義覺醒：解鎖兩招，選一招精進</strong><div><button data-focus="slash">斬精進 · 扇面傷害 2</button><button data-focus="pierce">穿精進 · 直線傷害 2</button></div></section>
+<div id="feedback"><span id="last">移動避開敵人</span><span id="active"></span><span id="burn-state" style="color:#ff9869"></span></div>
+<section id="choice" hidden aria-label="字義精進"><strong>字義覺醒：解鎖三招，選一招精進</strong><div><button data-focus="slash">斬精進 · 扇面傷害 2</button><button data-focus="pierce">穿精進 · 直線傷害 2</button><button data-focus="burn">燃精進 · 每跳傷害 2</button></div></section>
 <section id="end" hidden><strong id="result"></strong><button id="retry">再次試煉</button></section>
 <div id="controls"><div class="directions" aria-label="觸控移動"><button data-dir="left" aria-label="向左">←</button><button data-dir="up" aria-label="向上">↑</button><button data-dir="down" aria-label="向下">↓</button><button data-dir="right" aria-label="向右">→</button></div>
-<div class="words"><button data-word="slash" aria-label="斬：近身扇面">斬 <small>1</small></button><button data-word="pierce" aria-label="穿：直線貫穿" disabled>穿 <small>2</small></button></div></div>
-<p class="help">WASD／方向鍵或觸控移動；1／2 切換自動攻擊。橘圈代表敵人即將接觸。</p>
+<div class="words"><button data-word="slash" aria-label="斬：近身扇面">斬 <small>1</small></button><button data-word="pierce" aria-label="穿：直線貫穿" disabled>穿 <small>2</small></button><button data-word="burn" aria-label="燃：單體持續傷害" disabled>燃 <small>3</small></button></div></div>
+<p class="help">WASD／方向鍵或觸控移動；1／2／3 切換自動攻擊。橘圈代表敵人即將接觸。</p>
 </section>
 </main><script type="module" src="main.js"></script></body></html>

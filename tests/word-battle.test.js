@@ -47,3 +47,55 @@ test('slash focus also unlocks pierce, and upgrade freezes simulation',()=>{
   assert.ok(game.player.x<x);
   assert.equal(game.world.getComponent(game.playerId,'position').x,game.player.x);
 });
+
+test('燃 applies only to the nearest in-range enemy and ticks without instant damage or stacking',()=>{
+  const game=new WordBattle();
+  assert.equal(game.select('burn'),false);
+  advance(game,.8);
+  assert.equal(game.choose('slash'),true);
+  assert.equal(game.select('burn'),true);
+  const [target,behind,side]=game.enemies;
+  target.hp=target.maxHp=5;
+  game.cast();
+  assert.deepEqual(game.lastHit,{word:'burn',count:1});
+  assert.equal(target.hp,5);
+  const status=game.world.getComponent(target.ecsEntityId,'wordBurn');
+  assert.equal(status.remainingTicks,3);
+  assert.equal(game.burnOf(behind),undefined);
+  assert.equal(game.burnOf(side),undefined);
+  advance(game,.35);
+  assert.equal(target.hp,5);
+  const timer=status.untilTick;
+  game.cast();
+  assert.equal(game.burnOf(target),status);
+  assert.equal(status.untilTick,timer);
+  assert.equal(game.select('slash'),true);
+  advance(game,.05);
+  assert.equal(target.hp,4);
+  assert.equal(status.remainingTicks,2);
+  advance(game,.4);
+  assert.equal(target.hp,3);
+  advance(game,.4);
+  assert.equal(target.hp,2);
+  assert.equal(game.burnOf(target),undefined);
+  assert.equal(behind.hp,2);
+  assert.equal(side.hp,2);
+});
+test('燃 focus doubles each tick, cleans ECS on death and does not attach outside its range',()=>{
+  const game=new WordBattle();advance(game,.8);
+  assert.equal(game.choose('burn'),true);
+  const [target,...other]=game.enemies;
+  game.cast();
+  assert.equal(game.burnOf(target).damage,2);
+  assert.equal(target.hp,2);
+  const frozen=game.burnOf(target).untilTick;
+  game.status='upgrade';advance(game,1);
+  assert.equal(game.burnOf(target).untilTick,frozen);
+  game.status='playing';advance(game,.4);
+  assert.equal(game.enemies.includes(target),false);
+  assert.equal(game.world.getComponent(target.ecsEntityId,'wordBurn'),undefined);
+  assert.equal(game.world.getComponent(target.ecsEntityId,'enemy'),undefined);
+  for(const e of other){e.x=game.player.x+100;e.y=game.player.y;}
+  game.cast();
+  assert.equal([...game.world.query('wordBurn')].length,0);
+});
