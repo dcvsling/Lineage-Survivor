@@ -52,11 +52,11 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await page.getByRole('button',{name:'進入字戰'}).click();
     await expect(page.locator('#arena')).toBeVisible();
     await expect.poll(()=>page.evaluate(()=>window.wordWarningPixels)).toBeGreaterThan(10);
-    await expect(page.locator('#last')).toHaveText('斬 命中 2 名');
+    await expect(page.locator('#last')).toHaveText('最近施放：斬 命中 2 名');
     await expect(page.locator('#choice')).toBeVisible();
     await testInfo.attach('slash-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
     await page.getByRole('button',{name:'穿精進 · 直線傷害 2'}).click();
-    await expect(page.locator('#last')).toHaveText('穿 命中 2 名');
+    await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 2 名');
     await expect(page.locator('#remaining')).toHaveText('敵人 1');
     await expect(page.locator('[data-word=slash]')).toBeEnabled();
     await expect.poll(()=>page.evaluate(()=>Object.keys(window.wordGlyphs).sort())).toEqual(['暮','狼','影','斬','穿'].sort());
@@ -167,7 +167,7 @@ test.describe('word battle mobile touch input',()=>{
         await expect(page.locator('[data-word=pierce]')).toHaveAttribute('aria-pressed','true');
         await expect(page.locator('#active')).toContainText('直線貫穿');
         await page.clock.runFor(720);
-        await expect(page.locator('#last')).toHaveText('穿 命中 2 名');
+        await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 2 名');
         // Slash was focused, so two aligned enemies take one damage each and survive.
         await expect(page.locator('#remaining')).toHaveText('敵人 3');
         await testInfo.attach('touch-pierce-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
@@ -232,7 +232,7 @@ test.describe('word battle timed burn',()=>{
     await tap(page.getByRole('button',{name:'燃：單體持續傷害'}));
     await expect(page.locator('[data-word=burn]')).toHaveAttribute('aria-pressed','true');
     await page.clock.runFor(700);
-    await expect(page.locator('#last')).toHaveText('燃 附著 1 名');
+    await expect(page.locator('#last')).toHaveText('最近施放：燃 附著 1 名');
     await expect(page.locator('#burn-state')).toHaveText('燃燒 1 名 · 剩餘 3 跳');
     await expect(page.locator('#remaining')).toHaveText('敵人 3');
     await page.clock.runFor(400);
@@ -262,4 +262,39 @@ test.describe('word battle timed burn',()=>{
     expect(await stored()).toEqual([primary,backup]);
     expect(errors).toEqual([]);
   });
+});
+
+test('HUD distinguishes selected word, last cast, and a subsequent real miss',async({page})=>{
+  await page.setViewportSize({width:390,height:780});
+  await page.addInitScript(()=>{
+    window.wordSlashFrames=0;
+    const fill=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+      const result=fill.call(this,text,x,y,...args);
+      if(this.canvas.id==='arena'&&text==='斬')window.wordSlashFrames++;
+      return result;
+    };
+  });
+  await page.clock.install();
+  await page.goto('/');
+  await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).click();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+  await page.getByRole('button',{name:'進入字戰'}).click();
+  await page.clock.runFor(800);
+  await expect(page.locator('#choice')).toBeVisible();
+  await page.getByRole('button',{name:'穿精進 · 直線傷害 2'}).click();
+  await page.clock.runFor(750);
+  await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 2 名');
+  await expect(page.locator('#remaining')).toHaveText('敵人 1');
+  await page.locator('[data-word=slash]').click();
+  await expect(page.locator('#active')).toHaveText('目前：斬 · 近身扇面');
+  await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 2 名');
+  const before=await page.evaluate(()=>window.wordSlashFrames);
+  await page.keyboard.down('a');
+  await page.clock.runFor(1050);
+  await page.keyboard.up('a');
+  await expect(page.locator('#last')).toHaveText('最近施放：斬 未命中');
+  await expect(page.locator('#remaining')).toHaveText('敵人 1');
+  await expect(page.locator('#end')).toBeHidden();
+  expect(await page.evaluate(()=>window.wordSlashFrames)).toBeGreaterThan(before);
 });

@@ -29,11 +29,12 @@ function sync(){
   if(!game)return;
   $('wave').textContent='魔潮 '+game.wave+'/3';$('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
   $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent='擊倒 '+game.kills;
-  $('last').textContent=game.lastHit?WORDS[game.lastHit.word].glyph+(game.lastHit.word==='burn'?' 附著 ':' 命中 ')+game.lastHit.count+' 名':'移動避開敵人';
+  const cast=game.lastCast;
+  $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   const burns=game.enemies.map(e=>game.burnOf(e)).filter(Boolean);
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
   const word=WORDS[game.combat.word];
-  $('active').textContent=word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害'}[game.combat.word]);
+  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
   $('result').textContent=game.status==='victory'?'暮林試煉完成':'暮林吞沒了你';
   for(const button of document.querySelectorAll('[data-word]')){
