@@ -165,3 +165,14 @@ test('火＋牆 unlock costs focus, stops real ECS movement, damages on ticks an
   advance(game,.8);assert.equal(game.wall,undefined);
   const blockedX=target.x;advance(game,.2);assert.ok(target.x<blockedX);
 });
+
+test('firewall focus leaves the original attacks at base damage and player can cross the barrier',()=>{
+  const game=new WordBattle();advance(game,.8);game.choose('firewall');game.cast();
+  const wall=game.wall;
+  for(let i=0;i<12;i++)game.update(.05,{x:1,y:0});
+  assert.equal(game.wall,wall);assert.ok(game.player.x>wall.x+4);
+  assert.equal(game.select('slash'),true);
+  const target=game.enemies[0];target.x=game.player.x+20;target.y=game.player.y;
+  target.hp=target.maxHp=5;game.cast();
+  assert.equal(target.hp,4);
+});

@@ -344,6 +344,18 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
     const glyphs=await page.evaluate(()=>window.wallGlyphs);
     expect(glyphs['火']).toBeGreaterThan(5);expect(glyphs['牆']).toBeGreaterThan(5);
+    // Ensure the two glyphs are not merely differently positioned missing-character boxes.
+    const masks=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=48;
+      const ctx=canvas.getContext('2d');ctx.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      return ['火','牆','暮','\uFFFD','\u{10FFFF}'].map(ch=>{
+        ctx.clearRect(0,0,48,48);ctx.fillText(ch,24,24);
+        return Array.from(ctx.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');
+      });
+    });
+    expect(new Set(masks.slice(0,3)).size).toBe(3);
+    for(const mask of masks.slice(0,2)){expect(mask).not.toBe(masks[3]);expect(mask).not.toBe(masks[4]);}
     const x=await page.evaluate(()=>window.wolfX);
     await page.clock.runFor(70);
     expect(await page.evaluate(()=>window.wolfX)).toBeCloseTo(x,3);
