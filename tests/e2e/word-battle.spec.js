@@ -298,3 +298,66 @@ test('HUD distinguishes selected word, last cast, and a subsequent real miss',as
   await expect(page.locator('#end')).toBeHidden();
   expect(await page.evaluate(()=>window.wordSlashFrames)).toBeGreaterThan(before);
 });
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test('firewall composition through normal entry, visible wall and blocked enemy '+viewport.width,async({page},testInfo)=>{
+    await page.setViewportSize(viewport);
+    await page.addInitScript(()=>{
+      window.wallGlyphs={};window.wolfX=null;
+      const fill=CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+        const result=fill.call(this,text,x,y,...args);
+        if(this.canvas.id==='arena'){
+          if(text==='狼'){
+            // First wolf is the aligned target, second is the flank. Collect per frame via 暮 below.
+            (window.wolves??=[]).push(x);
+          }
+          if(text==='暮'){window.wolfX=window.wolves?.[0];window.wolves=[];}
+          if(['火','牆'].includes(text)){
+            const t=this.getTransform(),cx=t.a*x+t.c*y+t.e,cy=t.b*x+t.d*y+t.f;
+            const l=Math.max(0,Math.floor(cx-14)),top=Math.max(0,Math.floor(cy-14));
+            const w=Math.min(28,this.canvas.width-l),h=Math.min(28,this.canvas.height-top);
+            if(w>0&&h>0){
+              const data=this.getImageData(l,top,w,h).data;let n=0;
+              for(let i=0;i<data.length;i+=4)if(Math.abs(data[i]-247)<12&&Math.abs(data[i+1]-177)<12&&Math.abs(data[i+2]-78)<12)n++;
+              if(n>5)window.wallGlyphs[text]=n;
+            }
+          }
+        }
+        return result;
+      };
+    });
+    await page.clock.install();
+    await page.goto('/');
+    await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+    await page.reload();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).click();
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+    await page.getByRole('button',{name:'進入字戰'}).click();
+    await expect(page.locator('[data-word=firewall]')).toBeDisabled();
+    await page.clock.runFor(800);
+    await page.locator('[data-focus=firewall]').click();
+    await expect(page.locator('[data-word=firewall]')).toHaveAttribute('aria-pressed','true');
+    await page.clock.runFor(950);
+    await expect(page.locator('#last')).toHaveText('最近施放：火牆 已築起');
+    await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+    const glyphs=await page.evaluate(()=>window.wallGlyphs);
+    expect(glyphs['火']).toBeGreaterThan(5);expect(glyphs['牆']).toBeGreaterThan(5);
+    const x=await page.evaluate(()=>window.wolfX);
+    await page.clock.runFor(70);
+    expect(await page.evaluate(()=>window.wolfX)).toBeCloseTo(x,3);
+    await testInfo.attach('firewall-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+    await page.locator('[data-word=slash]').click();
+    await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+    await page.clock.runFor(600);
+    await expect(page.locator('#kills')).toHaveText('擊倒 3');
+    await page.clock.runFor(1300);
+    await expect(page.locator('#wall-state')).toHaveText('');
+    const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+    expect(await stored()).toEqual([primary,backup]);
+    await page.getByRole('link',{name:'返回原版營地'}).click();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    expect(await stored()).toEqual([primary,backup]);
+  });
+}

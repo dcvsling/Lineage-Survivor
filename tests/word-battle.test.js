@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WordBattle,wordHits} from '../dist/word-battle/model.js';
+import {WordBattle,wordHits,wallMoveFraction,wallTouches} from '../dist/word-battle/model.js';
 
 test('斬 hits the side of its forward fan, not behind or outside range',()=>{
   const origin={x:0,y:0};
@@ -125,4 +125,43 @@ test('failed burn attachment is a cast result and does not replace hit history o
   assert.deepEqual(game.lastHit,{word:'burn',count:1});
   assert.equal(game.burnOf(target),status);
   assert.equal(status.remainingTicks,3);
+});
+
+test('火牆 blocks swept enemy entry from either side, not outside its ends',()=>{
+  const wall={x:100,y:100,angle:0};
+  const enemy={x:130,y:100,radius:8};
+  assert.ok(Math.abs(wallMoveFraction(wall,enemy,-30,0)-.6)<1e-6);
+  assert.ok(Math.abs(wallMoveFraction(wall,{...enemy,x:70},30,0)-.6)<1e-6);
+  assert.equal(wallMoveFraction(wall,{...enemy,y:145},-30,0),1);
+  assert.equal(wallMoveFraction(wall,{...enemy,x:100},-30,0),1);
+  assert.equal(wallMoveFraction(wall,{...enemy,x:112},-1,0),0);
+  assert.equal(wallMoveFraction(wall,{...enemy,x:112},1,0),1);
+  assert.ok(Math.abs(wallMoveFraction({...wall,angle:Math.PI/2},{...enemy,x:100,y:130},0,-30)-.6)<1e-6);
+});
+
+test('火＋牆 unlock costs focus, stops real ECS movement, damages on ticks and expires after switching',()=>{
+  const baseline=new WordBattle();advance(baseline,.8);baseline.choose('slash');
+  assert.equal(baseline.select('firewall'),false);assert.equal(baseline.wall,undefined);
+  const game=new WordBattle();assert.equal(game.select('firewall'),false);advance(game,.8);
+  assert.equal(game.choose('firewall'),true);
+  const target=game.enemies[0],side=game.enemies[2];
+  target.hp=target.maxHp=10;side.x=game.player.x+52;side.y=game.player.y+60;
+  game.cast();
+  const wall=game.wall;assert.ok(wall);
+  assert.equal(game.lastCast.placed,true);assert.equal(target.hp,10);
+  advance(game,.2);
+  // At the moment of placement the enemy starts 52 units away; it needs 8 units to touch.
+  assert.ok(target.x>wall.x+12);
+  advance(game,.65);
+  assert.ok(wallTouches(wall,target));
+  const x=target.x,hp=target.hp,sideX=side.x;
+  assert.equal(game.select('pierce'),true);assert.equal(game.wall,wall);
+  advance(game,.4);
+  assert.ok(Math.abs(target.x-x)<1e-5);assert.ok(target.hp<hp);
+  assert.ok(side.x<sideX);assert.equal(side.hp,2);
+  const px=game.player.x;game.update(.05,{x:1,y:0});assert.ok(game.player.x>px);
+  // Prevent an unrelated automatic cast in this isolated timing check.
+  game.combat.cooldown=100;
+  advance(game,.8);assert.equal(game.wall,undefined);
+  const blockedX=target.x;advance(game,.2);assert.ok(target.x<blockedX);
 });

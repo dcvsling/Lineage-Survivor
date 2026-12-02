@@ -20,7 +20,7 @@ window.addEventListener('keydown',e=>{
   if(!game||game.status!=='playing')return;
   const key=e.key.toLowerCase();
   if(Object.values(directions).flat().includes(key)){e.preventDefault();keys.add(key);}
-  if(['1','2','3'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn'}[key]);sync();}
+  if(['1','2','3','4'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn','4':'firewall'}[key]);sync();}
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
@@ -30,15 +30,16 @@ function sync(){
   $('wave').textContent='魔潮 '+game.wave+'/3';$('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
   $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent='擊倒 '+game.kills;
   const cast=game.lastCast;
-  $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
+  $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   const burns=game.enemies.map(e=>game.burnOf(e)).filter(Boolean);
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
+  $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':'';
   const word=WORDS[game.combat.word];
-  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害'}[game.combat.word]);
+  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
   $('result').textContent=game.status==='victory'?'暮林試煉完成':'暮林吞沒了你';
   for(const button of document.querySelectorAll('[data-word]')){
-    button.disabled=game.status!=='playing'||(button.dataset.word!=='slash'&&!game.combat.focus);
+    button.disabled=game.status!=='playing'||(button.dataset.word!=='slash'&&!game.combat.focus)||(button.dataset.word==='firewall'&&game.combat.focus!=='firewall');
     button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
   }
 }
@@ -64,6 +65,17 @@ function render(){
   ctx.strokeStyle='#38513a';ctx.lineWidth=.4;
   for(let x=0;x<=ARENA.width;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,ARENA.height);ctx.stroke();}
   for(let y=0;y<=ARENA.height;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(ARENA.width,y);ctx.stroke();}
+  const wall=game.wall;
+  if(wall){
+    const spec=WORDS.firewall;
+    ctx.save();ctx.translate(wall.x,wall.y);ctx.rotate(wall.angle);
+    ctx.fillStyle=spec.color+'40';ctx.strokeStyle=spec.color;ctx.lineWidth=1.5;
+    ctx.fillRect(-spec.halfWidth,-spec.halfLength,2*spec.halfWidth,2*spec.halfLength);
+    ctx.strokeRect(-spec.halfWidth,-spec.halfLength,2*spec.halfWidth,2*spec.halfLength);ctx.restore();
+    // Two upright glyphs follow the long axis; actor and warning layers remain on top.
+    for(const [ch,t] of [['火',-18],['牆',18]])
+      glyph(ch,wall.x-Math.sin(wall.angle)*t,wall.y+Math.cos(wall.angle)*t,spec.color,scale,26);
+  }
   const f=game.effect;
   if(f?.word==='burn'){
     // The cast links to one affected enemy; it is not an area hit.
