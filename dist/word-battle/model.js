@@ -4,7 +4,8 @@ export const ARENA = Object.freeze({width:320,height:220});
 export const WORDS = Object.freeze({
   slash:Object.freeze({glyph:'斬',range:65,halfAngle:Math.PI/3,cooldown:.85,color:'#ffd580'}),
   pierce:Object.freeze({glyph:'穿',range:126,halfWidth:9,cooldown:1.05,color:'#8ce8ee'}),
-  burn:Object.freeze({glyph:'燃',range:95,cooldown:1.45,interval:.4,ticks:3,color:'#ff9869'})
+  burn:Object.freeze({glyph:'燃',range:95,cooldown:1.45,interval:.4,ticks:3,color:'#ff9869'}),
+  firewall:Object.freeze({glyph:'火牆',offset:32,halfWidth:4,halfLength:36,cooldown:2.6,duration:2,interval:.4,color:'#f7b14e'})
 });
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
@@ -19,6 +20,51 @@ export function wordHits(word, origin, angle, target) {
   if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
   if(word==='burn') return Math.hypot(dx,dy)<=spec.range;
   return false;
+}
+
+// The wall's normal points toward the original target; its tangent is the long axis.
+function wallLocal(wall,x,y){
+  const dx=x-wall.x,dy=y-wall.y;
+  return [dx*Math.cos(wall.angle)+dy*Math.sin(wall.angle),-dx*Math.sin(wall.angle)+dy*Math.cos(wall.angle)];
+}
+function wallExtents(radius){return [WORDS.firewall.halfWidth+radius,WORDS.firewall.halfLength+radius];}
+export function wallTouches(wall,enemy){
+  const p=wallLocal(wall,enemy.x,enemy.y),ext=wallExtents(enemy.radius);
+  return p.every((v,i)=>Math.abs(v)<=ext[i]+1e-6);
+}
+// Clip the enemy's swept movement to the first entry into the expanded wall rectangle.
+// An enemy already embedded when the wall appears may leave; the player is never blocked.
+export function wallMoveFraction(wall,enemy,dx,dy){
+  const p=wallLocal(wall,enemy.x,enemy.y),q=wallLocal(wall,enemy.x+dx,enemy.y+dy);
+  const ext=wallExtents(enemy.radius);
+  if(p.every((v,i)=>Math.abs(v)<ext[i]-1e-7))return 1;
+  let enter=0,exit=1;
+  for(let i=0;i<2;i++){
+    const d=q[i]-p[i];
+    // A parallel segment on the face never enters the open interior.
+    if(Math.abs(d)<1e-12){if(Math.abs(p[i])>=ext[i]-1e-7)return 1;continue;}
+    const a=(-ext[i]-p[i])/d,b=(ext[i]-p[i])/d;
+    enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
+    if(enter>=exit)return 1;
+  }
+  return exit<=1e-9?1:Math.max(0,enter-1e-8);
+}
+
+// Sweep to contact, then spend only the remaining tangential displacement.
+// Work in the oriented wall's basis so diagonal/rotated walls behave alike.
+export function wallSlide(wall,enemy,dx,dy){
+  const fraction=wallMoveFraction(wall,enemy,dx,dy);
+  if(fraction===1)return {x:dx,y:dy};
+  const contact={x:enemy.x+dx*fraction,y:enemy.y+dy*fraction,radius:enemy.radius};
+  const local=wallLocal(wall,contact.x,contact.y),ext=wallExtents(enemy.radius);
+  const c=Math.cos(wall.angle),s=Math.sin(wall.angle);
+  const normal=dx*c+dy*s,tangent=-dx*s+dy*c;
+  // The entry face is the closest boundary at the swept contact.
+  const face=Math.abs(Math.abs(local[0])-ext[0])<=Math.abs(Math.abs(local[1])-ext[1])?0:1;
+  const a=face===0?0:normal*(1-fraction),b=face===0?tangent*(1-fraction):0;
+  const sx=a*c-b*s,sy=a*s+b*c;
+  const slideFraction=wallMoveFraction(wall,contact,sx,sy);
+  return {x:dx*fraction+sx*slideFraction,y:dy*fraction+sy*slideFraction};
 }
 
 export class WordBattle {
@@ -62,7 +108,7 @@ export class WordBattle {
     this.effect=null;this.status='playing';this.spawnWave();return true;
   }
   select(word){
-    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word!=='slash'))return false;
+    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word!=='slash')||(word==='firewall'&&this.combat.focus!=='firewall'))return false;
     this.combat.word=word;return true; // switching does not bypass cadence
   }
   cast(){
@@ -71,6 +117,13 @@ export class WordBattle {
     if(!nearest)return;
     const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
     p.facing=angle;
+    if(word==='firewall'){
+      if(this.combat.focus!=='firewall')return;
+      this.world.removeComponent(this.playerId,'wordWall');
+      this.world.addComponent(this.playerId,'wordWall',{x:p.x+Math.cos(angle)*spec.offset,y:p.y+Math.sin(angle)*spec.offset,angle,remaining:spec.duration,untilTick:spec.interval});
+      this.lastCast={word,count:0,placed:true};this.effect=null;
+      this.combat.cooldown=spec.cooldown;return;
+    }
     const hits=word==='burn'
       ? (nearest.hp>0&&wordHits(word,p,angle,nearest)&&!this.burnOf(nearest)?[nearest]:[])
       : this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
@@ -87,6 +140,20 @@ export class WordBattle {
     }
     this.combat.cooldown=spec.cooldown;
     this.removeDead();
+  }
+  get wall(){return this.world.getComponent(this.playerId,'wordWall');}
+  updateWall(dt){
+    const wall=this.wall;if(!wall)return;
+    const elapsed=Math.min(dt,wall.remaining);
+    wall.remaining-=elapsed;wall.untilTick-=elapsed;
+    while(wall.untilTick<=1e-9){
+      for(const e of this.enemies){
+        if(e.hp>0&&wallTouches(wall,e)){e.hp=Math.max(0,e.hp-1);e.hit=.2;}
+      }
+      wall.untilTick+=WORDS.firewall.interval;
+    }
+    this.removeDead();
+    if(wall.remaining<=1e-9)this.world.removeComponent(this.playerId,'wordWall');
   }
   burnOf(enemy){return this.world.getComponent(enemy.ecsEntityId,'wordBurn');}
   removeDead(){
@@ -119,7 +186,9 @@ export class WordBattle {
       const d=distance(p,e);
       if(d>p.radius+e.radius){
         const step=Math.min(e.speed*dt,d-p.radius-e.radius);
-        e.x+=(p.x-e.x)/d*step;e.y+=(p.y-e.y)/d*step;
+        const dx=(p.x-e.x)/d*step,dy=(p.y-e.y)/d*step;
+        const movement=this.wall?wallSlide(this.wall,e,dx,dy):{x:dx,y:dy};
+        e.x+=movement.x;e.y+=movement.y;
       }
       e.hit=Math.max(0,e.hit-dt);
       if(distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
@@ -127,13 +196,14 @@ export class WordBattle {
         if(p.hp<=0){this.status='dead';return;}
       }
     }
+    this.updateWall(dt);
     this.updateBurns(dt);
     this.combat.cooldown-=dt;
     if(this.combat.cooldown<=0)this.cast();
     if(this.enemies.length===0){
       if(this.wave===1)this.status='upgrade';
-      else if(this.wave===2){this.wave=3;this.spawnWave();}
-      else this.status='victory';
+      else if(this.wave===2){this.world.removeComponent(this.playerId,'wordWall');this.wave=3;this.spawnWave();}
+      else {this.world.removeComponent(this.playerId,'wordWall');this.status='victory';}
     }
   }
 }
