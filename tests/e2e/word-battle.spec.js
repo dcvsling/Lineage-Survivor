@@ -373,3 +373,80 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     expect(await stored()).toEqual([primary,backup]);
   });
 }
+
+
+test('firewall then slash with real movement in both later waves',async({page},testInfo)=>{
+  await page.setViewportSize({width:390,height:780});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{
+    window.wordPositions=null;
+    let wolves=[];
+    const fill=CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+      const result=fill.call(this,text,x,y,...args);
+      if(this.canvas.id==='arena'){
+        if(text==='狼')wolves.push({x,y});
+        if(text==='暮'){window.wordPositions={player:{x,y},wolves};wolves=[];}
+      }
+      return result;
+    };
+  });
+  await page.clock.install();
+  await page.goto('/');
+  await page.evaluate(({key,primary,backup})=>{
+    localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);
+  },{key,primary,backup});
+  await page.reload();
+  await expect(page.locator('#save-note')).toContainText('123 金幣');
+  await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).click();
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+  await page.getByRole('button',{name:'進入字戰'}).click();
+  await page.clock.runFor(800);
+  await expect(page.locator('#choice')).toBeVisible();
+  await page.locator('[data-focus=firewall]').click();
+  await page.clock.runFor(950);
+  await expect(page.locator('#wave')).toHaveText('魔潮 2/3');
+  await expect(page.locator('#last')).toHaveText('最近施放：火牆 已築起');
+  const positions=()=>page.evaluate(()=>window.wordPositions);
+  const move=async(key,ms)=>{
+    await page.keyboard.down(key);
+    try{await page.clock.runFor(ms);}finally{await page.keyboard.up(key);}
+  };
+  await page.locator('[data-word=slash]').click();
+  const before=await positions();
+  await move('w',240);
+  const after=await positions();
+  expect(after.player.y).toBeLessThan(before.player.y-10);
+  expect(after.wolves[0].y).toBeLessThan(before.wolves[0].y-.1);
+  expect(after.wolves[0].x).toBeCloseTo(before.wolves[0].x,2);
+  await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+  await testInfo.attach('wave2-slide',{body:await page.screenshot(),contentType:'image/png'});
+  await move('s',240);
+  // Let real automatic slash casts clear wave two; never mutate model state.
+  for(let i=0;i<40&&(await page.locator('#wave').textContent())==='魔潮 2/3';i++)
+    await page.clock.runFor(200);
+  await expect(page.locator('#wave')).toHaveText('魔潮 3/3');
+  await expect(page.locator('#end')).toBeHidden();
+  await page.locator('[data-word=firewall]').click();
+  for(let i=0;i<15&&!(await page.locator('#wall-state').textContent());i++)
+    await page.clock.runFor(100);
+  await expect(page.locator('#last')).toHaveText('最近施放：火牆 已築起');
+  await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+  await page.locator('[data-word=slash]').click();
+  const third=await positions();
+  await move('w',320);
+  expect((await positions()).player.y).toBeLessThan(third.player.y-15);
+  await expect(page.locator('#active')).toHaveText('目前：斬 · 近身扇面');
+  await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+  await testInfo.attach('wave3-wall-and-slash',{body:await page.screenshot(),contentType:'image/png'});
+  await page.clock.runFor(2400);
+  await expect(page.locator('#last')).toContainText('最近施放：斬');
+  await expect(page.locator('#wall-state')).toHaveText('');
+  await expect(page.locator('#end')).toBeHidden();
+  const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+  expect(await stored()).toEqual([primary,backup]);
+  await page.getByRole('link',{name:'返回原版營地'}).click();
+  await expect(page.locator('#save-note')).toContainText('123 金幣');
+  expect(await stored()).toEqual([primary,backup]);
+  expect(errors).toEqual([]);
+});
