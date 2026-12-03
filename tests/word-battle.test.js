@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WordBattle,wordHits,wallMoveFraction,wallTouches} from '../dist/word-battle/model.js';
+import {WordBattle,wordHits,wallMoveFraction,wallTouches,wallSlide} from '../dist/word-battle/model.js';
 
 test('斬 hits the side of its forward fan, not behind or outside range',()=>{
   const origin={x:0,y:0};
@@ -175,4 +175,54 @@ test('firewall focus leaves the original attacks at base damage and player can c
   const target=game.enemies[0];target.x=game.player.x+20;target.y=game.player.y;
   target.hp=target.maxHp=5;game.cast();
   assert.equal(target.hp,4);
+});
+
+
+test('firewall permits tangential and diagonal sliding on both faces, including rotation',()=>{
+  for(const angle of [0,Math.PI/4,Math.PI/2]){
+    const c=Math.cos(angle),s=Math.sin(angle),wall={x:137,y:110,angle};
+    for(const side of [-1,1]){
+      const enemy={x:wall.x+side*12*c,y:wall.y+side*12*s,radius:8};
+      const tangent={x:-s*5,y:c*5};
+      assert.equal(wallMoveFraction(wall,enemy,tangent.x,tangent.y),1);
+      const movement=wallSlide(wall,enemy,-side*3*c+tangent.x,-side*3*s+tangent.y);
+      assert.ok(Math.abs(movement.x-tangent.x)<1e-6);
+      assert.ok(Math.abs(movement.y-tangent.y)<1e-6);
+      const blocked=wallSlide(wall,enemy,-side*c,-side*s);
+      assert.ok(Math.hypot(blocked.x,blocked.y)<1e-6);
+    }
+  }
+});
+
+test('real ECS pursuit is blocked head-on, slides along the face and resumes around its end',()=>{
+  function setup(withWall){
+    const game=new WordBattle();advance(game,.8);game.choose('firewall');
+    const enemy=game.enemies[0];
+    enemy.hp=enemy.maxHp=100;enemy.speed=80;
+    // Isolate the contact geometry from unrelated attackers and automatic casts.
+    for(const other of game.enemies.slice(1))other.hp=0;
+    game.removeDead();game.cast();game.select('slash');game.combat.cooldown=100;
+    if(!withWall)game.world.removeComponent(game.playerId,'wordWall');
+    return {game,enemy};
+  }
+  const blocked=setup(true),free=setup(false),wall=blocked.game.wall;
+  const step=(count,input={x:0,y:0})=>{
+    for(let i=0;i<count;i++)for(const {game} of [blocked,free])game.update(.05,input);
+  };
+  assert.deepEqual([blocked.enemy.x,blocked.enemy.y],[free.enemy.x,free.enemy.y]);
+  step(3);
+  assert.ok(Math.abs(blocked.enemy.x-(wall.x+12))<1e-5);
+  assert.ok(free.enemy.x<blocked.enemy.x-2);
+  assert.equal(blocked.game.player.x,free.game.player.x);
+  const contactY=blocked.enemy.y;
+  step(5,{x:0,y:-1});
+  assert.ok(blocked.enemy.y<contactY-2,'enemy must advance along wall');
+  assert.ok(Math.abs(blocked.enemy.x-(wall.x+12))<1e-5,'normal motion remains blocked');
+  assert.ok(Math.hypot(blocked.enemy.x-blocked.game.player.x,blocked.enemy.y-blocked.game.player.y)>
+    Math.hypot(free.enemy.x-free.game.player.x,free.enemy.y-free.game.player.y),'wall buys separation under the same input');
+  step(23,{x:0,y:-1});
+  assert.equal(blocked.game.wall,wall,'must bypass before expiry');
+  assert.ok(blocked.enemy.y<wall.y-44,'enemy must pass the wall end');
+  assert.ok(blocked.enemy.x<wall.x+12-1,'enemy must resume inward pursuit before expiry');
+  assert.equal(blocked.game.player.y,free.game.player.y);
 });
