@@ -41,12 +41,30 @@ export function wallMoveFraction(wall,enemy,dx,dy){
   let enter=0,exit=1;
   for(let i=0;i<2;i++){
     const d=q[i]-p[i];
-    if(Math.abs(d)<1e-12){if(Math.abs(p[i])>ext[i]+1e-7)return 1;continue;}
+    // A parallel segment on the face never enters the open interior.
+    if(Math.abs(d)<1e-12){if(Math.abs(p[i])>=ext[i]-1e-7)return 1;continue;}
     const a=(-ext[i]-p[i])/d,b=(ext[i]-p[i])/d;
     enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
-    if(enter>exit)return 1;
+    if(enter>=exit)return 1;
   }
   return exit<=1e-9?1:Math.max(0,enter-1e-8);
+}
+
+// Sweep to contact, then spend only the remaining tangential displacement.
+// Work in the oriented wall's basis so diagonal/rotated walls behave alike.
+export function wallSlide(wall,enemy,dx,dy){
+  const fraction=wallMoveFraction(wall,enemy,dx,dy);
+  if(fraction===1)return {x:dx,y:dy};
+  const contact={x:enemy.x+dx*fraction,y:enemy.y+dy*fraction,radius:enemy.radius};
+  const local=wallLocal(wall,contact.x,contact.y),ext=wallExtents(enemy.radius);
+  const c=Math.cos(wall.angle),s=Math.sin(wall.angle);
+  const normal=dx*c+dy*s,tangent=-dx*s+dy*c;
+  // The entry face is the closest boundary at the swept contact.
+  const face=Math.abs(Math.abs(local[0])-ext[0])<=Math.abs(Math.abs(local[1])-ext[1])?0:1;
+  const a=face===0?0:normal*(1-fraction),b=face===0?tangent*(1-fraction):0;
+  const sx=a*c-b*s,sy=a*s+b*c;
+  const slideFraction=wallMoveFraction(wall,contact,sx,sy);
+  return {x:dx*fraction+sx*slideFraction,y:dy*fraction+sy*slideFraction};
 }
 
 export class WordBattle {
@@ -169,8 +187,8 @@ export class WordBattle {
       if(d>p.radius+e.radius){
         const step=Math.min(e.speed*dt,d-p.radius-e.radius);
         const dx=(p.x-e.x)/d*step,dy=(p.y-e.y)/d*step;
-        const fraction=this.wall?wallMoveFraction(this.wall,e,dx,dy):1;
-        e.x+=dx*fraction;e.y+=dy*fraction;
+        const movement=this.wall?wallSlide(this.wall,e,dx,dy):{x:dx,y:dy};
+        e.x+=movement.x;e.y+=movement.y;
       }
       e.hit=Math.max(0,e.hit-dt);
       if(distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
