@@ -450,3 +450,95 @@ test('firewall then slash with real movement in both later waves',async({page},t
   expect(await stored()).toEqual([primary,backup]);
   expect(errors).toEqual([]);
 });
+
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test('ice then seal through ordinary camp entry, control and expiry '+viewport.width,async({page},testInfo)=>{
+    await page.setViewportSize(viewport);
+    const errors=[];page.on('pageerror',err=>errors.push(err.message));
+    await page.addInitScript(()=>{
+      window.coldFrame=null;window.coldGlyphs={};let enemies=[];
+      const fill=CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+        const result=fill.call(this,text,x,y,...args);
+        if(this.canvas.id==='arena'){
+          if(['狼','影'].includes(text))enemies.push({x,y});
+          if(text==='暮'){window.coldFrame={player:{x,y},enemies};enemies=[];}
+          if(['冰','封'].includes(text)){
+            const t=this.getTransform(),cx=t.a*x+t.c*y+t.e,cy=t.b*x+t.d*y+t.f;
+            const r=14*Math.min(2,devicePixelRatio||1);
+            const l=Math.max(0,Math.floor(cx-r)),top=Math.max(0,Math.floor(cy-r));
+            const w=Math.min(Math.ceil(2*r),this.canvas.width-l),h=Math.min(Math.ceil(2*r),this.canvas.height-top);
+            const channels=text==='冰'?[158,220,255]:[182,184,255];
+            if(w>0&&h>0){
+              const pixels=this.getImageData(l,top,w,h).data;let n=0;
+              for(let i=0;i<pixels.length;i+=4)if(channels.every((c,j)=>Math.abs(c-pixels[i+j])<15))n++;
+              if(n>5)window.coldGlyphs[text]=n;
+            }
+          }
+        }
+        return result;
+      };
+    });
+    await page.clock.install();
+    await page.goto('/');
+    await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+    await page.reload();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).click();
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+    await page.getByRole('button',{name:'進入字戰'}).click();
+    await page.clock.runFor(800);
+    await expect(page.locator('#choice')).toBeVisible();
+    await page.locator('[data-focus=ice]').click();
+    await expect(page.locator('[data-word=seal]')).toBeDisabled();
+    await page.clock.runFor(720);
+    await expect(page.locator('#last')).toHaveText('最近施放：冰 減速 1 名');
+    await expect(page.locator('#cold-state')).toContainText('減速 65%');
+    await expect(page.locator('[data-word=seal]')).toBeEnabled();
+    const frame=()=>page.evaluate(()=>window.coldFrame);
+    const a=await frame();await page.clock.runFor(400);const b=await frame();
+    const slow=a.enemies[0].x-b.enemies[0].x,normal=a.enemies[1].x-b.enemies[1].x;
+    expect(slow).toBeGreaterThan(.8);expect(normal).toBeGreaterThan(3);
+    expect(slow/normal).toBeCloseTo(.35,1);
+    await testInfo.attach('ice-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+    await page.locator('[data-word=seal]').click();
+    await page.clock.runFor(520);
+    await expect(page.locator('#last')).toHaveText('最近施放：封 束縛 1 名');
+    await expect(page.locator('#cold-state')).toContainText('停止移動');
+    const c=await frame();
+    await page.keyboard.down('w');
+    try{await page.clock.runFor(240);}finally{await page.keyboard.up('w');}
+    const d=await frame();
+    expect(d.enemies[0]).toEqual(c.enemies[0]);
+    expect(d.enemies[1].x).toBeLessThan(c.enemies[1].x-1);
+    expect(d.player.y).toBeLessThan(c.player.y-10);
+    expect(await page.evaluate(()=>window.coldGlyphs['冰'])).toBeGreaterThan(5);
+    expect(await page.evaluate(()=>window.coldGlyphs['封'])).toBeGreaterThan(5);
+    const masks=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=48;
+      const ctx=canvas.getContext('2d');ctx.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      return ['冰','封','暮','\uFFFD','\u{10FFFF}'].map(ch=>{
+        ctx.clearRect(0,0,48,48);ctx.fillText(ch,24,24);
+        return Array.from(ctx.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');
+      });
+    });
+    expect(new Set(masks.slice(0,3)).size).toBe(3);
+    for(const mask of masks.slice(0,2)){expect(mask).not.toBe(masks[3]);expect(mask).not.toBe(masks[4]);}
+    await testInfo.attach('seal-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+    await page.locator('[data-word=slash]').click();
+    await page.clock.runFor(780);
+    await expect(page.locator('#cold-state')).toContainText('先用冰');
+    const f=await frame();
+    expect(Math.hypot(f.enemies[0].x-d.enemies[0].x,f.enemies[0].y-d.enemies[0].y)).toBeGreaterThan(.3);
+    await expect(page.locator('#remaining')).toHaveText('敵人 3');
+    await expect(page.locator('#active')).toContainText('近身扇面');
+    const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+    expect(await stored()).toEqual([primary,backup]);
+    await page.getByRole('link',{name:'返回原版營地'}).click();
+    await expect(page.locator('#save-note')).toContainText('123 金幣');
+    expect(await stored()).toEqual([primary,backup]);
+    expect(errors).toEqual([]);
+  });
+}

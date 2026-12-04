@@ -226,3 +226,58 @@ test('real ECS pursuit is blocked head-on, slides along the face and resumes aro
   assert.ok(blocked.enemy.x<wall.x+12-1,'enemy must resume inward pursuit before expiry');
   assert.equal(blocked.game.player.y,free.game.player.y);
 });
+
+
+test('冰＋封 progressively controls the same single ECS enemy, expires and leaves player and other pursuers mobile',()=>{
+  const game=new WordBattle();advance(game,.8);
+  assert.equal(game.choose('seal'),false);
+  assert.equal(game.choose('ice'),true);
+  assert.equal(game.select('seal'),false);
+  assert.equal(game.select('firewall'),false);
+  const [target,other,side]=game.enemies;
+  game.cast();
+  assert.deepEqual(game.lastCast,{word:'ice',count:1});
+  assert.equal(game.coldOf(target).stage,'ice');
+  assert.equal(game.coldOf(other),undefined);assert.equal(game.coldOf(side),undefined);
+  assert.equal(target.hp,2);
+  const initial=target.x,otherInitial=other.x;
+  advance(game,.4);
+  assert.ok(Math.abs(initial-target.x-1.4)<1e-6);
+  assert.ok(Math.abs(otherInitial-other.x-4)<1e-6);
+  const timer=game.coldOf(target).remaining;
+  game.cast(); // deliberate early attempt cannot refresh or target a second enemy
+  assert.deepEqual(game.lastCast,{word:'ice',count:0});
+  assert.equal(game.coldOf(target).remaining,timer);
+  assert.equal(game.select('seal'),true);
+  const cooldown=game.combat.cooldown;
+  advance(game,cooldown);
+  assert.equal(game.coldOf(target).stage,'seal');
+  assert.deepEqual(game.lastCast,{word:'seal',count:1});
+  const frozen={x:target.x,y:target.y},moving=other.x,py=game.player.y;
+  for(let i=0;i<6;i++)game.update(.05,{x:0,y:-1});
+  assert.deepEqual({x:target.x,y:target.y},frozen);
+  assert.ok(other.x<moving);assert.ok(game.player.y<py);
+  assert.equal(game.select('slash'),true);
+  advance(game,.7);
+  assert.equal(game.coldOf(target),undefined);
+  advance(game,.1);
+  assert.ok(Math.hypot(target.x-frozen.x,target.y-frozen.y)>.5);
+  assert.equal(target.speed,10);
+  assert.equal(target.hp,2);
+});
+
+test('cold cannot be used by other focuses or seal an unchilled or out-of-range enemy',()=>{
+  const baseline=new WordBattle();advance(baseline,.8);baseline.choose('slash');
+  assert.equal(baseline.select('ice'),false);assert.equal(baseline.select('seal'),false);
+  const game=new WordBattle();advance(game,.8);game.choose('ice');
+  const [target,other]=game.enemies;game.cast();assert.equal(game.select('seal'),true);
+  target.x=game.player.x+100;target.y=game.player.y;
+  other.x=game.player.x+20;other.y=game.player.y;
+  game.cast();assert.deepEqual(game.lastCast,{word:'seal',count:0});
+  assert.equal(game.coldOf(target).stage,'ice');assert.equal(game.coldOf(other),undefined);
+  target.hp=0;game.removeDead();
+  assert.equal(game.coldOf(target),undefined);
+  game.cast();assert.deepEqual(game.lastCast,{word:'seal',count:0});
+  assert.equal(game.coldOf(other),undefined);
+  game.select('slash');game.cast();assert.equal(other.hp,1);
+});
