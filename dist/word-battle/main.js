@@ -20,7 +20,7 @@ window.addEventListener('keydown',e=>{
   if(!game||game.status!=='playing')return;
   const key=e.key.toLowerCase();
   if(Object.values(directions).flat().includes(key)){e.preventDefault();keys.add(key);}
-  if(['1','2','3','4'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn','4':'firewall'}[key]);sync();}
+  if(['1','2','3','4','5','6'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn','4':'firewall','5':'ice','6':'seal'}[key]);sync();}
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
@@ -31,15 +31,21 @@ function sync(){
   $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent='擊倒 '+game.kills;
   const cast=game.lastCast;
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
+  if(cast&&['ice','seal'].includes(cast.word))
+    $('last').textContent='最近施放：'+WORDS[cast.word].glyph+(cast.count?' '+(cast.word==='ice'?'減速':'束縛')+' 1 名':cast.word==='ice'?' 未減速':' 未封住');
+  const cold=game.enemies.map(e=>game.coldOf(e)).find(Boolean);
+  $('cold-state').textContent=cold?(cold.stage==='ice'?'冰 · 減速 65%':'封 · 停止移動')+' · '+cold.remaining.toFixed(1)+' 秒'+(cold.stage==='ice'?(game.canSelect('seal')?' · 可用封（6）':' · 這次來不及封，等下次冰'):''):
+    game.combat.focus==='ice'?'先用冰（5），成功後用封（6）':'';
   const burns=game.enemies.map(e=>game.burnOf(e)).filter(Boolean);
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
   $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':'';
   const word=WORDS[game.combat.word];
-  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害'}[game.combat.word]);
+  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
   $('result').textContent=game.status==='victory'?'暮林試煉完成':'暮林吞沒了你';
   for(const button of document.querySelectorAll('[data-word]')){
-    button.disabled=game.status!=='playing'||(button.dataset.word!=='slash'&&!game.combat.focus)||(button.dataset.word==='firewall'&&game.combat.focus!=='firewall');
+    button.disabled=!game.canSelect(button.dataset.word);
+    if(['ice','seal'].includes(button.dataset.word))button.hidden=game.combat.focus!=='ice';
     button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
   }
 }
@@ -77,10 +83,10 @@ function render(){
       glyph(ch,wall.x-Math.sin(wall.angle)*t,wall.y+Math.cos(wall.angle)*t,spec.color,scale,26);
   }
   const f=game.effect;
-  if(f?.word==='burn'){
+  if(f&&['burn','ice','seal'].includes(f.word)){
     // The cast links to one affected enemy; it is not an area hit.
     if(f.target){
-      ctx.strokeStyle=WORDS.burn.color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(f.x,f.y);ctx.lineTo(f.target.x,f.target.y);ctx.stroke();
+      ctx.strokeStyle=WORDS[f.word].color;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(f.x,f.y);ctx.lineTo(f.target.x,f.target.y);ctx.stroke();
     }
   }else if(f){
     const spec=WORDS[f.word],progress=f.age/f.duration;
@@ -104,7 +110,9 @@ function render(){
     ctx.fillStyle='#080f0b';ctx.fillRect(e.x-barW/2,barY,barW,3/scale);
     ctx.fillStyle='#f08c79';ctx.fillRect(e.x-barW/2,barY,barW*e.hp/e.maxHp,3/scale);
     const burn=game.burnOf(e);
-    if(burn)glyph('燃'+burn.remainingTicks,e.x,e.y-22/scale,WORDS.burn.color,scale,18);
+    const cold=game.coldOf(e);
+    if(burn)glyph('燃'+burn.remainingTicks,e.x-(cold?17/scale:0),e.y-22/scale,WORDS.burn.color,scale,18);
+    if(cold)glyph(WORDS[cold.stage].glyph,e.x+(burn?19/scale:0),e.y-26/scale,WORDS[cold.stage].color,scale,26);
   }
   for(const e of game.enemies){
     if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){

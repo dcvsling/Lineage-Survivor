@@ -5,8 +5,11 @@ export const WORDS = Object.freeze({
   slash:Object.freeze({glyph:'斬',range:65,halfAngle:Math.PI/3,cooldown:.85,color:'#ffd580'}),
   pierce:Object.freeze({glyph:'穿',range:126,halfWidth:9,cooldown:1.05,color:'#8ce8ee'}),
   burn:Object.freeze({glyph:'燃',range:95,cooldown:1.45,interval:.4,ticks:3,color:'#ff9869'}),
-  firewall:Object.freeze({glyph:'火牆',offset:32,halfWidth:4,halfLength:36,cooldown:2.6,duration:2,interval:.4,color:'#f7b14e'})
+  firewall:Object.freeze({glyph:'火牆',offset:32,halfWidth:4,halfLength:36,cooldown:2.6,duration:2,interval:.4,color:'#f7b14e'}),
+  ice:Object.freeze({glyph:'冰',range:95,cooldown:.9,duration:2.4,speedFactor:.35,color:'#9edcff'}),
+  seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'})
 });
+const MAX_STEP=.05;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
 
@@ -18,7 +21,7 @@ export function wordHits(word, origin, angle, target) {
   const spec=WORDS[word];
   if(word==='slash') return Math.hypot(dx,dy)<=spec.range && along>=Math.hypot(dx,dy)*Math.cos(spec.halfAngle)-1e-9;
   if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
-  if(word==='burn') return Math.hypot(dx,dy)<=spec.range;
+  if(['burn','ice','seal'].includes(word)) return Math.hypot(dx,dy)<=spec.range;
   return false;
 }
 
@@ -72,7 +75,7 @@ export class WordBattle {
     this.world=new ComponentWorld();
     const {id,player}=createPlayerEntity(this.world,{x:105,y:110,radius:8,hp:6,maxHp:6,speed:75,facing:0});
     this.playerId=id;this.player=player;
-    this.combat=this.world.addComponent(id,'wordCombat',{word:'slash',focus:null,cooldown:.65});
+    this.combat=this.world.addComponent(id,'wordCombat',{word:'slash',focus:null,cooldown:.65,sealUnlocked:false});
     this.enemies=[];this.nextEnemy=1;this.wave=1;this.kills=0;this.time=0;
     this.status='playing';this.effect=null;this.lastHit=null;this.lastCast=null;this.invulnerable=0;
     this.spawnWave();
@@ -103,12 +106,25 @@ export class WordBattle {
     this.combat.cooldown=.65;
   }
   choose(focus){
-    if(this.status!=='upgrade'||!Object.hasOwn(WORDS,focus))return false;
+    if(this.status!=='upgrade'||!Object.hasOwn(WORDS,focus)||focus==='seal')return false;
     this.combat.focus=focus;this.combat.word=focus;this.wave=2;
     this.effect=null;this.status='playing';this.spawnWave();return true;
   }
+  canSelect(word){
+    if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
+    if(word==='firewall')return this.combat.focus==='firewall';
+    if(word==='ice')return this.combat.focus==='ice';
+    if(word==='seal'){
+      if(this.combat.focus!=='ice'||!this.combat.sealUnlocked)return false;
+      const target=this.enemies.find(e=>e.hp>0&&this.coldOf(e)?.stage==='ice');
+      // Expiry runs before the automatic cast. Allow for one full frame of
+      // cooldown overshoot so the hint cannot promise an already-late cast.
+      return Boolean(target&&this.coldOf(target).remaining>Math.max(0,this.combat.cooldown)+MAX_STEP+1e-9);
+    }
+    return word==='slash'||Boolean(this.combat.focus);
+  }
   select(word){
-    if(this.status!=='playing'||!Object.hasOwn(WORDS,word)||(!this.combat.focus&&word!=='slash')||(word==='firewall'&&this.combat.focus!=='firewall'))return false;
+    if(!this.canSelect(word))return false;
     this.combat.word=word;return true; // switching does not bypass cadence
   }
   cast(){
@@ -122,6 +138,25 @@ export class WordBattle {
       this.world.removeComponent(this.playerId,'wordWall');
       this.world.addComponent(this.playerId,'wordWall',{x:p.x+Math.cos(angle)*spec.offset,y:p.y+Math.sin(angle)*spec.offset,angle,remaining:spec.duration,untilTick:spec.interval});
       this.lastCast={word,count:0,placed:true};this.effect=null;
+      this.combat.cooldown=spec.cooldown;return;
+    }
+    if(word==='ice'||word==='seal'){
+      if(this.combat.focus!=='ice')return;
+      // One active controlled target at a time. Seal upgrades that exact enemy,
+      // never a nearby unchilled target. Neither stage refreshes its own timer.
+      const active=this.enemies.find(e=>e.hp>0&&this.coldOf(e));
+      const target=word==='ice'?(active?null:nearest):
+        (active&&this.coldOf(active).stage==='ice'?active:null);
+      const applied=Boolean(target&&target.hp>0&&wordHits(word,p,angle,target));
+      this.lastCast={word,count:applied?1:0};
+      this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
+      if(applied){
+        this.world.removeComponent(target.ecsEntityId,'wordCold');
+        this.world.addComponent(target.ecsEntityId,'wordCold',{stage:word,remaining:spec.duration});
+        this.combat.sealUnlocked=true;
+        this.lastHit={...this.lastCast};
+        this.effect.target={x:target.x,y:target.y};
+      }
       this.combat.cooldown=spec.cooldown;return;
     }
     const hits=word==='burn'
@@ -155,6 +190,17 @@ export class WordBattle {
     this.removeDead();
     if(wall.remaining<=1e-9)this.world.removeComponent(this.playerId,'wordWall');
   }
+  coldOf(enemy){return this.world.getComponent(enemy.ecsEntityId,'wordCold');}
+  // Integrate the controlled portion of the step separately from any time
+  // after expiry. No permanent speed mutation, even when switching attacks.
+  pursuitTime(enemy,dt){
+    const cold=this.coldOf(enemy);
+    if(!cold)return dt;
+    const controlled=Math.min(dt,cold.remaining);
+    cold.remaining-=controlled;
+    if(cold.remaining<=1e-9)this.world.removeComponent(enemy.ecsEntityId,'wordCold');
+    return dt-controlled+controlled*WORDS[cold.stage].speedFactor;
+  }
   burnOf(enemy){return this.world.getComponent(enemy.ecsEntityId,'wordBurn');}
   removeDead(){
     for(const e of this.enemies.filter(e=>e.hp===0)){this.world.destroyEntity(e.ecsEntityId);this.kills++;}
@@ -176,16 +222,17 @@ export class WordBattle {
   }
   update(dt,input={x:0,y:0}){
     if(this.status!=='playing')return;
-    dt=clamp(dt,0,.05);this.time+=dt;
+    dt=clamp(dt,0,MAX_STEP);this.time+=dt;
     const p=this.player,n=Math.max(1,Math.hypot(input.x,input.y));
     p.x=clamp(p.x+input.x/n*p.speed*dt,12,ARENA.width-12);
     p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);
     this.invulnerable=Math.max(0,this.invulnerable-dt);
     if(this.effect){this.effect.age+=dt;if(this.effect.age>=this.effect.duration)this.effect=null;}
     for(const e of this.enemies){
+      const pursuit=this.pursuitTime(e,dt);
       const d=distance(p,e);
       if(d>p.radius+e.radius){
-        const step=Math.min(e.speed*dt,d-p.radius-e.radius);
+        const step=Math.min(e.speed*pursuit,d-p.radius-e.radius);
         const dx=(p.x-e.x)/d*step,dy=(p.y-e.y)/d*step;
         const movement=this.wall?wallSlide(this.wall,e,dx,dy):{x:dx,y:dy};
         e.x+=movement.x;e.y+=movement.y;
