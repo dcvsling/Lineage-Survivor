@@ -281,3 +281,36 @@ test('cold cannot be used by other focuses or seal an unchilled or out-of-range 
   assert.equal(game.coldOf(other),undefined);
   game.select('slash');game.cast();assert.equal(other.hp,1);
 });
+
+test('seal is only selectable when the shared cadence fits inside the chill window',()=>{
+  for(const step of [.05,1/60]){
+    const start=()=>{
+      const game=new WordBattle();
+      for(let i=0;i<Math.ceil(1/step)&&game.status==='playing';i++)game.update(step);
+      assert.equal(game.choose('ice'),true);
+      for(let i=0;i<Math.ceil(1/step)&&!game.enemies.some(e=>game.coldOf(e));i++)game.update(step);
+      assert.equal(game.lastCast?.count,1);
+      return game;
+    };
+    const elapse=(game,seconds)=>{
+      const end=game.time+seconds;
+      while(game.time<end-1e-9)game.update(Math.min(step,end-game.time));
+    };
+    const early=start();
+    elapse(early,1.72);
+    assert.equal(early.select('seal'),true);
+    elapse(early,.25);
+    assert.deepEqual(early.lastCast,{word:'seal',count:1});
+
+    const late=start();
+    elapse(late,1.85);
+    assert.equal(late.coldOf(late.enemies[0]).stage,'ice');
+    assert.equal(late.canSelect('seal'),false);
+    assert.equal(late.select('seal'),false);
+    assert.equal(late.combat.word,'ice');
+    assert.equal(late.combat.cooldown>.6,true);
+    elapse(late,.95);
+    assert.equal(late.lastCast.word,'ice');
+    assert.equal(late.canSelect('seal'),true);
+  }
+});

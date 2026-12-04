@@ -9,6 +9,7 @@ export const WORDS = Object.freeze({
   ice:Object.freeze({glyph:'冰',range:95,cooldown:.9,duration:2.4,speedFactor:.35,color:'#9edcff'}),
   seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'})
 });
+const MAX_STEP=.05;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
 
@@ -112,7 +113,14 @@ export class WordBattle {
   canSelect(word){
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
-    if(word==='ice'||word==='seal')return this.combat.focus==='ice'&&(word==='ice'||this.combat.sealUnlocked);
+    if(word==='ice')return this.combat.focus==='ice';
+    if(word==='seal'){
+      if(this.combat.focus!=='ice'||!this.combat.sealUnlocked)return false;
+      const target=this.enemies.find(e=>e.hp>0&&this.coldOf(e)?.stage==='ice');
+      // Expiry runs before the automatic cast. Allow for one full frame of
+      // cooldown overshoot so the hint cannot promise an already-late cast.
+      return Boolean(target&&this.coldOf(target).remaining>Math.max(0,this.combat.cooldown)+MAX_STEP+1e-9);
+    }
     return word==='slash'||Boolean(this.combat.focus);
   }
   select(word){
@@ -133,7 +141,7 @@ export class WordBattle {
       this.combat.cooldown=spec.cooldown;return;
     }
     if(word==='ice'||word==='seal'){
-      if(!this.canSelect(word))return;
+      if(this.combat.focus!=='ice')return;
       // One active controlled target at a time. Seal upgrades that exact enemy,
       // never a nearby unchilled target. Neither stage refreshes its own timer.
       const active=this.enemies.find(e=>e.hp>0&&this.coldOf(e));
@@ -214,7 +222,7 @@ export class WordBattle {
   }
   update(dt,input={x:0,y:0}){
     if(this.status!=='playing')return;
-    dt=clamp(dt,0,.05);this.time+=dt;
+    dt=clamp(dt,0,MAX_STEP);this.time+=dt;
     const p=this.player,n=Math.max(1,Math.hypot(input.x,input.y));
     p.x=clamp(p.x+input.x/n*p.speed*dt,12,ARENA.width-12);
     p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);

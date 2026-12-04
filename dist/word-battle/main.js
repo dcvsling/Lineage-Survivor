@@ -34,7 +34,7 @@ function sync(){
   if(cast&&['ice','seal'].includes(cast.word))
     $('last').textContent='最近施放：'+WORDS[cast.word].glyph+(cast.count?' '+(cast.word==='ice'?'減速':'束縛')+' 1 名':cast.word==='ice'?' 未減速':' 未封住');
   const cold=game.enemies.map(e=>game.coldOf(e)).find(Boolean);
-  $('cold-state').textContent=cold?(cold.stage==='ice'?'冰 · 減速 65%':'封 · 停止移動')+' · '+cold.remaining.toFixed(1)+' 秒'+(cold.stage==='ice'?' · 可用封（6）':''):
+  $('cold-state').textContent=cold?(cold.stage==='ice'?'冰 · 減速 65%':'封 · 停止移動')+' · '+cold.remaining.toFixed(1)+' 秒'+(cold.stage==='ice'?(game.canSelect('seal')?' · 可用封（6）':' · 這次來不及封，等下次冰'):''):
     game.combat.focus==='ice'?'先用冰（5），成功後用封（6）':'';
   const burns=game.enemies.map(e=>game.burnOf(e)).filter(Boolean);
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
