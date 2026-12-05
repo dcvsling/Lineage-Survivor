@@ -110,13 +110,20 @@ export class WordBattle {
     this.combat.focus=focus;this.combat.word=focus;this.wave=2;
     this.effect=null;this.status='playing';this.spawnWave();return true;
   }
+  sealTarget(){
+    return this.enemies.find(e=>e.hp>0&&this.coldOf(e)?.stage==='ice');
+  }
+  sealInRange(){
+    const target=this.sealTarget();
+    return Boolean(target&&wordHits('seal',this.player,0,target));
+  }
   canSelect(word){
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
     if(word==='ice')return this.combat.focus==='ice';
     if(word==='seal'){
       if(this.combat.focus!=='ice'||!this.combat.sealUnlocked)return false;
-      const target=this.enemies.find(e=>e.hp>0&&this.coldOf(e)?.stage==='ice');
+      const target=this.sealTarget();
       // Expiry runs before the automatic cast. Allow for one full frame of
       // cooldown overshoot so the hint cannot promise an already-late cast.
       return Boolean(target&&this.coldOf(target).remaining>Math.max(0,this.combat.cooldown)+MAX_STEP+1e-9);
@@ -149,6 +156,7 @@ export class WordBattle {
         (active&&this.coldOf(active).stage==='ice'?active:null);
       const applied=Boolean(target&&target.hp>0&&wordHits(word,p,angle,target));
       this.lastCast={word,count:applied?1:0};
+      if(word==='seal'&&target&&!applied)this.lastCast.reason='range';
       this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
       if(applied){
         this.world.removeComponent(target.ecsEntityId,'wordCold');
