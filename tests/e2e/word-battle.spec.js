@@ -500,7 +500,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await page.clock.runFor(720);
       await expect(page.locator('#last')).toHaveText('最近施放：冰 減速 1 名');
       await expect(page.locator('#cold-state')).toContainText('減速 65%');
-      await expect(page.locator('#cold-state')).toContainText('可用封（6）');
+      await expect(page.locator('#cold-state')).toContainText('可預選封（6）');
       await expect(page.locator('[data-word=seal]')).toBeEnabled();
       const frame=()=>page.evaluate(()=>window.coldFrame);
       const a=await frame();await page.clock.runFor(400);const b=await frame();
@@ -547,5 +547,80 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       expect(await stored()).toEqual([primary,backup]);
       expect(errors).toEqual([]);
     });
+  });
+}
+
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('seal range feedback '+viewport.width,()=>{
+    test.use({hasTouch:true,isMobile:true,deviceScaleFactor:2});
+    for(const retreat of [false,true]){
+      test('preselect outside range, then '+(retreat?'retreat and miss':'stop and seal')+' '+viewport.width,async({page},testInfo)=>{
+        await page.setViewportSize(viewport);
+        await page.addInitScript(()=>{
+          let enemies=[];window.rangeFrame=null;
+          const fill=CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+            const result=fill.call(this,text,x,y,...args);
+            if(this.canvas.id==='arena'){
+              if(['狼','影'].includes(text))enemies.push({x,y});
+              if(text==='暮'){window.rangeFrame={player:{x,y},enemies};enemies=[];}
+            }
+            return result;
+          };
+        });
+        await page.clock.install();await page.goto('/');
+        await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+        await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+        await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+        await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+        const client=await page.context().newCDPSession(page);
+        const dispatch=(type,touchPoints=[])=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
+        const centre=async locator=>{
+          await locator.scrollIntoViewIfNeeded();const b=await locator.boundingBox();expect(b).not.toBeNull();
+          return {x:b.x+b.width/2,y:b.y+b.height/2,radiusX:1,radiusY:1,force:1};
+        };
+        const left=page.getByRole('button',{name:'向左'});
+        const hold=async()=>dispatch('touchStart',[await centre(left)]);
+        const release=()=>dispatch('touchEnd');
+        const frame=()=>page.evaluate(()=>window.rangeFrame);
+        const range=async()=>{const f=await frame(),e=f.enemies[0];return Math.hypot(e.x-f.player.x,e.y-f.player.y);};
+        try{
+          await page.getByRole('button',{name:'進入字戰'}).tap();await page.clock.runFor(800);
+          await expect(page.locator('#choice')).toBeVisible();
+          await page.locator('[data-focus=ice]').tap();
+          await hold();await page.clock.runFor(450);await release();await page.clock.runFor(270);
+          await expect(page.locator('#last')).toHaveText('最近施放：冰 減速 1 名');
+          expect(await range()).toBeLessThan(95);
+          await hold();
+          for(let i=0;i<30&&(await range())<=95;i++)await page.clock.runFor(16);
+          await release();
+          expect(await range()).toBeGreaterThan(95);expect(await range()).toBeLessThan(97);
+          await expect(page.locator('#cold-state')).toContainText('可預選封（6）');
+          await expect(page.locator('#cold-state')).toContainText('目前太遠');
+          const seal=page.locator('[data-word=seal]');await expect(seal).toBeEnabled();
+          await seal.tap();await expect(seal).toHaveAttribute('aria-pressed','true');
+          await testInfo.attach('preselect-outside-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+          if(retreat)await hold();
+          for(let i=0;i<40&&!(await page.locator('#last').textContent()).startsWith('最近施放：封');i++)await page.clock.runFor(25);
+          if(retreat)await release();
+          if(retreat){
+            expect(await range()).toBeGreaterThan(95);
+            await expect(page.locator('#last')).toHaveText('最近施放：封 未封住（施放時超出範圍）');
+            await expect(page.locator('#cold-state')).toContainText('減速 65%');
+          }else{
+            expect(await range()).toBeLessThanOrEqual(95);
+            await expect(page.locator('#last')).toHaveText('最近施放：封 束縛 1 名');
+            await expect(page.locator('#cold-state')).toContainText('停止移動');
+          }
+          await expect(page.locator('#remaining')).toHaveText('敵人 3');await expect(page.locator('#end')).toBeHidden();
+          await testInfo.attach('seal-range-'+retreat+'-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+        }finally{await dispatch('touchCancel').catch(()=>{});await client.detach();}
+        const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+        expect(await stored()).toEqual([primary,backup]);
+        await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
+        expect(await stored()).toEqual([primary,backup]);
+      });
+    }
   });
 }
