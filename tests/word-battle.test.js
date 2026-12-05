@@ -273,7 +273,8 @@ test('cold cannot be used by other focuses or seal an unchilled or out-of-range 
   const [target,other]=game.enemies;game.cast();assert.equal(game.select('seal'),true);
   target.x=game.player.x+100;target.y=game.player.y;
   other.x=game.player.x+20;other.y=game.player.y;
-  game.cast();assert.deepEqual(game.lastCast,{word:'seal',count:0});
+  assert.equal(game.sealInRange(),false);
+  game.cast();assert.deepEqual(game.lastCast,{word:'seal',count:0,reason:'range'});
   assert.equal(game.coldOf(target).stage,'ice');assert.equal(game.coldOf(other),undefined);
   target.hp=0;game.removeDead();
   assert.equal(game.coldOf(target),undefined);
@@ -312,5 +313,39 @@ test('seal is only selectable when the shared cadence fits inside the chill wind
     elapse(late,.95);
     assert.equal(late.lastCast.word,'ice');
     assert.equal(late.canSelect('seal'),true);
+  }
+});
+
+
+test('seal preselection is independent of range, but actual cast distinguishes distance and retains the iced target',()=>{
+  function setup(){
+    const game=new WordBattle();advance(game,.8);assert.equal(game.choose('ice'),true);
+    // Walk away during the initial cooldown, then let ice attach.
+    for(let i=0;i<9;i++)game.update(.05,{x:-1,y:0});
+    advance(game,.25);
+    const target=game.sealTarget();assert.ok(target);
+    // Cross the range early enough that stopping lets the same enemy approach again.
+    for(let i=0;i<30&&game.sealInRange();i++)game.update(1/60,{x:-1,y:0});
+    assert.equal(game.sealInRange(),false);
+    assert.ok(game.combat.cooldown>.4);
+    assert.equal(game.canSelect('seal'),true);
+    assert.equal(game.select('seal'),true);
+    return {game,target,other:game.enemies[1]};
+  }
+  for(const retreat of [false,true]){
+    const {game,target,other}=setup();
+    const cooldown=game.combat.cooldown;
+    const before=game.player.x;
+    for(let i=0;i<Math.ceil((cooldown+1e-8)/.05);i++)game.update(.05,{x:retreat?-1:0,y:0});
+    assert.equal(game.lastCast.word,'seal');
+    assert.equal(game.coldOf(other),undefined);
+    if(retreat){
+      assert.deepEqual(game.lastCast,{word:'seal',count:0,reason:'range'});
+      assert.equal(game.coldOf(target).stage,'ice');
+      assert.equal(game.lastHit.word,'ice');assert.ok(game.player.x<before);
+    }else{
+      assert.deepEqual(game.lastCast,{word:'seal',count:1});
+      assert.equal(game.coldOf(target).stage,'seal');assert.equal(game.player.x,before);
+    }
   }
 });
