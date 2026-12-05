@@ -573,6 +573,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
         await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
         await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
         await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+        await expect(page).toHaveURL(/word-battle\/$/);
         await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
         const client=await page.context().newCDPSession(page);
         const dispatch=(type,touchPoints=[])=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
