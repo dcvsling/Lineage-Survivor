@@ -349,3 +349,59 @@ test('seal preselection is independent of range, but actual cast distinguishes d
     }
   }
 });
+
+
+test('optional escape: identical start and movement separate walking from ice and seal',()=>{
+  for(const dt of [.05,1/60]){
+    const run=plan=>{
+      const game=new WordBattle({mode:'escape'});
+      assert.equal(game.player.hp,1);
+      assert.equal(game.canSelect('seal'),false);
+      assert.equal(game.canSelect('pierce'),false);
+      assert.equal(game.canSelect('burn'),false);
+      assert.equal(game.canSelect('firewall'),false);
+      const [wolf,shade]=game.enemies;
+      const start=[game.player.x,wolf.x,shade.x];
+      if(plan==='walk')assert.equal(game.select('slash'),true);
+      while(game.ready>1e-9)game.update(dt,{x:1,y:0});
+      assert.deepEqual([game.player.x,wolf.x,shade.x],start);
+      assert.equal(game.time,0);
+      let sealed=false,expired=false;
+      for(let i=0;i<400&&game.status==='playing';i++){
+        if(plan==='seal'&&game.time>=.35&&game.canSelect('seal'))
+          assert.equal(game.select('seal'),true);
+        const before=wolf.x,other=shade.x;
+        const wasSealed=game.coldOf(wolf)?.stage==='seal';
+        game.update(dt,{x:plan==='stand'?0:1,y:0});
+        assert.equal(game.coldOf(shade),undefined);
+        if(wasSealed&&game.coldOf(wolf)?.stage==='seal'){
+          assert.equal(wolf.x,before);
+          assert.notEqual(shade.x,other);
+          sealed=true;
+        }
+        if(wasSealed&&!game.coldOf(wolf))expired=true;
+      }
+      const endTime=game.time;
+      game.update(dt,{x:1,y:0});assert.equal(game.time,endTime);
+      return {game,wolf,shade,sealed,expired,gap:Math.hypot(game.player.x-wolf.x,game.player.y-wolf.y)};
+    };
+    const stand=run('stand'),walk=run('walk'),ice=run('ice'),seal=run('seal');
+    assert.equal(stand.game.status,'dead');assert.equal(walk.game.status,'dead');
+    assert.equal(ice.game.status,'victory');assert.equal(seal.game.status,'victory');
+    assert.equal(seal.game.player.hp,1);assert.equal(seal.game.kills,0);
+    assert.equal(seal.game.time,ice.game.time);
+    assert.equal(seal.game.player.x,ice.game.player.x);
+    assert.equal(seal.shade.x,ice.shade.x);
+    assert.equal(seal.sealed,true);assert.equal(seal.expired,true);
+    assert.ok(seal.gap>ice.gap+20);
+  }
+});
+
+test('escape fixture does not alter ordinary wave start or selection',()=>{
+  const game=new WordBattle();
+  assert.equal(game.escape,null);
+  assert.equal(game.player.hp,6);assert.equal(game.enemies.length,2);
+  assert.equal(game.canSelect('ice'),false);
+  advance(game,.8);assert.equal(game.status,'upgrade');
+  assert.equal(game.choose('slash'),true);assert.equal(game.wave,2);
+});
