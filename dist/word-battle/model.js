@@ -9,6 +9,7 @@ export const WORDS = Object.freeze({
   ice:Object.freeze({glyph:'冰',range:95,cooldown:.9,duration:2.4,speedFactor:.35,color:'#9edcff'}),
   seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'})
 });
+export const ESCAPE=Object.freeze({x:270,y:110,radius:14,duration:4,ready:1.5});
 const MAX_STEP=.05;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.y-a.y);
@@ -71,14 +72,21 @@ export function wallSlide(wall,enemy,dx,dy){
 }
 
 export class WordBattle {
-  constructor(){
+  constructor({mode='classic'}={}){
     this.world=new ComponentWorld();
     const {id,player}=createPlayerEntity(this.world,{x:105,y:110,radius:8,hp:6,maxHp:6,speed:75,facing:0});
     this.playerId=id;this.player=player;
     this.combat=this.world.addComponent(id,'wordCombat',{word:'slash',focus:null,cooldown:.65,sealUnlocked:false});
     this.enemies=[];this.nextEnemy=1;this.wave=1;this.kills=0;this.time=0;
     this.status='playing';this.effect=null;this.lastHit=null;this.lastCast=null;this.invulnerable=0;
-    this.spawnWave();
+    this.escape=mode==='escape'?ESCAPE:null;
+    if(this.escape){
+      this.ready=this.escape.ready;
+      this.player.x=85;this.player.hp=this.player.maxHp=1;
+      Object.assign(this.combat,{word:'ice',focus:'ice',cooldown:.2});
+      this.spawn(-60,0,'wolf',9,110);
+      this.spawn(95,-80,'shade',9,30);
+    }else this.spawnWave();
   }
   spawn(dx,dy,type,hp,speed){
     const {enemy}=createEnemyEntity(this.world,{id:this.nextEnemy++,type,
@@ -119,6 +127,7 @@ export class WordBattle {
   }
   canSelect(word){
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
+    if(this.escape&&!['slash','ice','seal'].includes(word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
     if(word==='ice')return this.combat.focus==='ice';
     if(word==='seal'){
@@ -230,7 +239,9 @@ export class WordBattle {
   }
   update(dt,input={x:0,y:0}){
     if(this.status!=='playing')return;
-    dt=clamp(dt,0,MAX_STEP);this.time+=dt;
+    dt=clamp(dt,0,MAX_STEP);
+    if(this.ready>1e-9){this.ready=Math.max(0,this.ready-dt);return;}
+    this.time+=dt;
     const p=this.player,n=Math.max(1,Math.hypot(input.x,input.y));
     p.x=clamp(p.x+input.x/n*p.speed*dt,12,ARENA.width-12);
     p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);
@@ -255,6 +266,12 @@ export class WordBattle {
     this.updateBurns(dt);
     this.combat.cooldown-=dt;
     if(this.combat.cooldown<=0)this.cast();
+    // The optional escape fixture ends on reaching the exit, not killing a wave.
+    if(this.escape){
+      if(distance(p,this.escape)<=this.escape.radius)this.status='victory';
+      else if(this.time>=this.escape.duration-1e-9)this.status='dead';
+      return;
+    }
     if(this.enemies.length===0){
       if(this.wave===1)this.status='upgrade';
       else if(this.wave===2){this.world.removeComponent(this.playerId,'wordWall');this.wave=3;this.spawnWave();}

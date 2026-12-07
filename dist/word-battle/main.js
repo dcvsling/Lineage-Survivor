@@ -5,11 +5,14 @@ const keys=new Set(),pointers=new Map();
 let game=null,last=performance.now();
 const directions={left:['a','arrowleft'],right:['d','arrowright'],up:['w','arrowup'],down:['s','arrowdown']};
 const pressed=dir=>directions[dir].some(key=>keys.has(key))||[...pointers.values()].includes(dir);
-function begin(){
-  game=new WordBattle();keys.clear();pointers.clear();last=performance.now();
+function begin(mode='classic'){
+  game=new WordBattle({mode});keys.clear();pointers.clear();last=performance.now();
   $('intro').hidden=true;$('battle').hidden=false;sync();
 }
-$('start').onclick=begin;$('retry').onclick=begin;
+$('start').onclick=()=>begin();
+$('start-escape').onclick=()=>begin('escape');
+$('retry').onclick=()=>begin(game?.escape?'escape':'classic');
+$('back-to-intro').onclick=()=>{game=null;keys.clear();pointers.clear();$('battle').hidden=true;$('intro').hidden=false;};
 for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
 for(const button of document.querySelectorAll('[data-word]'))button.onclick=()=>{game?.select(button.dataset.word);sync();};
 for(const button of document.querySelectorAll('[data-dir]')){
@@ -27,8 +30,10 @@ window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
 document.addEventListener('visibilitychange',()=>{keys.clear();pointers.clear();last=performance.now();});
 function sync(){
   if(!game)return;
-  $('wave').textContent='魔潮 '+game.wave+'/3';$('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
-  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent='擊倒 '+game.kills;
+  $('wave').textContent=game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
+  $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
+  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=game.escape?'目標：離':'擊倒 '+game.kills;
+  $('classic-help').hidden=Boolean(game.escape);$('escape-help').hidden=!game.escape;
   const cast=game.lastCast;
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   if(cast&&['ice','seal'].includes(cast.word))
@@ -42,10 +47,11 @@ function sync(){
   const word=WORDS[game.combat.word];
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
-  $('result').textContent=game.status==='victory'?'暮林試煉完成':'暮林吞沒了你';
+  $('result').textContent=game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
     button.disabled=!game.canSelect(button.dataset.word);
-    if(['ice','seal'].includes(button.dataset.word))button.hidden=game.combat.focus!=='ice';
+    const w=button.dataset.word;
+    button.hidden=game.escape? !['slash','ice','seal'].includes(w):(['ice','seal'].includes(w)&&game.combat.focus!=='ice');
     button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
   }
 }
@@ -71,6 +77,11 @@ function render(){
   ctx.strokeStyle='#38513a';ctx.lineWidth=.4;
   for(let x=0;x<=ARENA.width;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,ARENA.height);ctx.stroke();}
   for(let y=0;y<=ARENA.height;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(ARENA.width,y);ctx.stroke();}
+  if(game.escape){
+    const {x,y,radius}=game.escape;
+    ctx.beginPath();ctx.arc(x,y,radius,0,2*Math.PI);ctx.fillStyle='#c3eb9c33';ctx.fill();ctx.strokeStyle='#c3eb9c';ctx.lineWidth=1.5;ctx.stroke();
+    glyph('離',x,y,'#c3eb9c',scale,26);
+  }
   const wall=game.wall;
   if(wall){
     const spec=WORDS.firewall;

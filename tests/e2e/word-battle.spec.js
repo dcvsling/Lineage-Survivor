@@ -625,3 +625,109 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     }
   });
 }
+
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('optional escape trial '+viewport.width,()=>{
+    test.use({hasTouch:true,isMobile:true,deviceScaleFactor:2});
+    test('standing, walking and ice-seal escape via ordinary entry '+viewport.width,async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',err=>errors.push(err.message));
+      await page.addInitScript(()=>{
+        window.escapeFrame=null;let enemies=[];
+        window.escapeEvents=[];
+        const record=e=>window.escapeEvents.push([e.type,e.target?.id||e.target?.dataset?.dir||e.target?.nodeName]);
+        for(const event of ['pointerdown','pointerup','pointercancel','lostpointercapture','click'])document.addEventListener(event,record,true);
+        window.addEventListener('blur',record);
+        document.addEventListener('visibilitychange',record);
+        const fill=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(ch,x,y,...args){
+          const result=fill.call(this,ch,x,y,...args);
+          if(this.canvas.id==='arena'){
+            if(ch==='離')window.escapeExit={x,y};
+            if(['狼','影'].includes(ch))enemies.push({x,y});
+            if(ch==='暮'){window.escapeFrame={player:{x,y},enemies};enemies=[];}
+          }
+          return result;
+        };
+      });
+      await page.clock.install();await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      const client=await page.context().newCDPSession(page);
+      const dispatch=(type,touchPoints=[])=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
+      const right=page.getByRole('button',{name:'向右'});
+      const hold=async()=>{
+        await right.scrollIntoViewIfNeeded();const b=await right.boundingBox();expect(b).not.toBeNull();
+        await dispatch('touchStart',[{x:b.x+b.width/2,y:b.y+b.height/2,radiusX:1,radiusY:1,force:1}]);
+      };
+      const release=()=>dispatch('touchEnd');
+      const frame=()=>page.evaluate(()=>window.escapeFrame);
+      const readEscape=()=>page.evaluate(()=>({
+        wave:document.getElementById('wave').textContent,
+        hp:document.getElementById('hp').textContent,
+        visible:!document.getElementById('end').hidden,
+        result:document.getElementById('result').textContent,
+        player:window.escapeFrame.player,
+        events:window.escapeEvents.slice(-12)
+      }));
+      try{
+        await page.getByRole('button',{name:'冰封走位試煉'}).tap();
+        await page.clock.runFor(100);
+        const start=await frame();
+        expect(start.player).toEqual({x:85,y:110});
+        expect(await page.evaluate(()=>window.escapeExit)).toEqual({x:270,y:110});
+        await expect(page.locator('#wave')).toContainText('準備');
+        await page.clock.runFor(2700);
+        await expect(page.locator('#end')).toBeVisible();
+        await expect(page.locator('#result')).toHaveText('逃脫失敗：遭追上或逾時');
+        expect((await frame()).player).toEqual(start.player);
+
+        await page.locator('#retry').tap();
+        await page.locator('[data-word=slash]').tap();
+        await hold();await page.clock.runFor(1900);await release();
+        await hold();await page.clock.runFor(2000);await release();
+        await expect(page.locator('#end')).toBeVisible();
+        await expect(page.locator('#result')).toHaveText('逃脫失敗：遭追上或逾時');
+        expect((await frame()).player.x).toBeGreaterThan(start.player.x+50);
+        await expect(page.locator('#hp')).toHaveText('生命 0/1');
+
+        await page.locator('#retry').tap();
+        await expect(page.locator('[data-word=ice]')).toHaveAttribute('aria-pressed','true');
+        await hold();await page.clock.runFor(1900);await release();
+        await expect(page.locator('#last')).toHaveText('最近施放：冰 減速 1 名');
+        await expect(page.locator('[data-word=seal]')).toBeEnabled();
+        await page.locator('[data-word=seal]').tap();
+        await hold();await page.clock.runFor(900);
+        await expect(page.locator('#last')).toHaveText('最近施放：封 束縛 1 名');
+        const a=await frame();await page.clock.runFor(250);const b=await frame();
+        expect(b.enemies[0]).toEqual(a.enemies[0]);
+        expect(b.enemies[1]).not.toEqual(a.enemies[1]);
+        expect(b.player.x).toBeGreaterThan(a.player.x+10);
+        await testInfo.attach('escape-seal-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+        await page.clock.runFor(1300);
+        const beforeRelease=await readEscape();
+        await release();
+        const afterRelease=await readEscape();
+        expect(beforeRelease,JSON.stringify({beforeRelease,afterRelease})).toMatchObject({visible:true,result:'冰封走位試煉完成'});
+        expect(afterRelease,JSON.stringify({beforeRelease,afterRelease})).toMatchObject({visible:true,result:'冰封走位試煉完成'});
+        await expect(page.locator('#result')).toHaveText('冰封走位試煉完成');
+        await expect(page.locator('#hp')).toHaveText('生命 1/1');
+        expect((await frame()).player.x).toBeGreaterThanOrEqual(256);
+        await page.locator('#back-to-intro').tap();
+        await page.getByRole('button',{name:'進入字戰',exact:true}).tap();
+        await expect(page.locator('#wave')).toHaveText('魔潮 1/3');
+        await expect(page.locator('#hp')).toHaveText('生命 6/6');
+        await expect(page.locator('[data-word=pierce]')).toBeVisible();
+        await expect(page.locator('[data-word=ice]')).toBeHidden();
+      }finally{await dispatch('touchCancel').catch(()=>{});await client.detach();}
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  });
+}
