@@ -23,7 +23,7 @@ window.addEventListener('keydown',e=>{
   if(!game||game.status!=='playing')return;
   const key=e.key.toLowerCase();
   if(Object.values(directions).flat().includes(key)){e.preventDefault();keys.add(key);}
-  if(['1','2','3','4','5','6'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn','4':'firewall','5':'ice','6':'seal'}[key]);sync();}
+  if(['1','2','3','4','5','6','7'].includes(key)){game.select({'1':'slash','2':'pierce','3':'burn','4':'firewall','5':'ice','6':'seal','7':'lure'}[key]);sync();}
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
@@ -38,6 +38,8 @@ function sync(){
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   if(cast&&['ice','seal'].includes(cast.word))
     $('last').textContent='最近施放：'+WORDS[cast.word].glyph+(cast.count?' '+(cast.word==='ice'?'減速':'束縛')+' 1 名':cast.word==='ice'?' 未減速':cast.reason==='range'?' 未封住（施放時超出範圍）':' 未封住');
+  if(cast?.word==='lure')$('last').textContent='最近施放：誘影'+(cast.count?' 引開 1 名':' 未引開');
+  $('lure-state').textContent=game.lure?'誘影 · 引開 1 名 · '+game.lure.remaining.toFixed(1)+' 秒':'';
   const cold=game.enemies.map(e=>game.coldOf(e)).find(Boolean);
   $('cold-state').textContent=cold?(cold.stage==='ice'?'冰 · 減速 65%':'封 · 停止移動')+' · '+cold.remaining.toFixed(1)+' 秒'+(cold.stage==='ice'?(game.canSelect('seal')?' · 可預選封（6）'+(game.sealInRange()?' · 目前在範圍內，施放時判定':' · 目前太遠（封需 95 單位內），施放時判定'):' · 這次來不及封，等下次冰'):''):
     game.combat.focus==='ice'?'先用冰（5），成功後用封（6）':'';
@@ -45,13 +47,13 @@ function sync(){
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
   $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':'';
   const word=WORDS[game.combat.word];
-  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人'}[game.combat.word]);
+  $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
   $('result').textContent=game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
     button.disabled=!game.canSelect(button.dataset.word);
     const w=button.dataset.word;
-    button.hidden=game.escape? !['slash','ice','seal'].includes(w):(['ice','seal'].includes(w)&&game.combat.focus!=='ice');
+    button.hidden=game.escape? !['slash','ice','seal'].includes(w):((['ice','seal'].includes(w)&&game.combat.focus!=='ice')||(w==='lure'&&game.combat.focus!=='lure'));
     button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
   }
 }
@@ -93,6 +95,14 @@ function render(){
     for(const [ch,t] of [['火',-18],['牆',18]])
       glyph(ch,wall.x-Math.sin(wall.angle)*t,wall.y+Math.cos(wall.angle)*t,spec.color,scale,26);
   }
+  const lure=game.lure;
+  if(lure){
+    const target=game.enemies.find(e=>e.ecsEntityId===lure.targetId);
+    ctx.save();ctx.strokeStyle=WORDS.lure.color;ctx.lineWidth=1.5/scale;ctx.setLineDash([4/scale,4/scale]);
+    if(target){ctx.beginPath();ctx.moveTo(target.x,target.y);ctx.lineTo(lure.x,lure.y);ctx.stroke();}
+    ctx.beginPath();ctx.arc(lure.x,lure.y,18/scale,0,2*Math.PI);ctx.stroke();ctx.restore();
+    glyph('誘影',lure.x,lure.y,WORDS.lure.color,scale,26);
+  }
   const f=game.effect;
   if(f&&['burn','ice','seal'].includes(f.word)){
     // The cast links to one affected enemy; it is not an area hit.
@@ -123,6 +133,7 @@ function render(){
     const burn=game.burnOf(e);
     const cold=game.coldOf(e);
     if(burn)glyph('燃'+burn.remainingTicks,e.x-(cold?17/scale:0),e.y-22/scale,WORDS.burn.color,scale,18);
+    if(lure?.targetId===e.ecsEntityId)glyph('誘',e.x+(burn?19/scale:0),e.y-26/scale,WORDS.lure.color,scale,26);
     if(cold)glyph(WORDS[cold.stage].glyph,e.x+(burn?19/scale:0),e.y-26/scale,WORDS[cold.stage].color,scale,26);
   }
   for(const e of game.enemies){
