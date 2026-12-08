@@ -405,3 +405,44 @@ test('escape fixture does not alter ordinary wave start or selection',()=>{
   advance(game,.8);assert.equal(game.status,'upgrade');
   assert.equal(game.choose('slash'),true);assert.equal(game.wave,2);
 });
+
+test('lure redirects one enemy at full speed instead of blocking or slowing pursuit',()=>{
+  for(const dt of [.05,1/60]){
+    const setup=()=>{
+      const game=new WordBattle();advance(game,.8);
+      assert.equal(game.choose('lure'),true);
+      return game;
+    };
+    const control=setup(),redirect=setup();
+    const [a,b]=control.enemies,[u,v]=redirect.enemies;
+    redirect.cast();assert.deepEqual(redirect.lastCast,{word:'lure',count:1});
+    assert.equal(redirect.lure.targetId,u.ecsEntityId);
+    const point={x:redirect.lure.x,y:redirect.lure.y};
+    const start={x:u.x,y:u.y},hp=u.hp;
+    for(const game of [control,redirect]){assert.equal(game.select('slash'),true);game.combat.cooldown=10;}
+    for(let i=0;i<Math.round(.5/dt);i++)for(const game of [control,redirect])game.update(dt,{x:-1,y:0});
+    assert.equal(redirect.player.x,control.player.x);
+    assert.deepEqual([b.x,b.y],[v.x,v.y]);
+    assert.ok(Math.abs(Math.hypot(u.x-start.x,u.y-start.y)-5)<.01);
+    assert.ok(Math.hypot(u.x-point.x,u.y-point.y)<Math.hypot(a.x-point.x,a.y-point.y));
+    assert.ok(a.x<start.x&&u.x>start.x);
+    assert.equal(u.hp,hp);assert.equal(u.speed,a.speed);
+    assert.equal(redirect.coldOf(u),undefined);assert.equal(redirect.wall,undefined);
+    for(let i=0;i<Math.ceil(2/dt)&&redirect.lure;i++)redirect.update(dt);
+    assert.equal(redirect.lure,undefined);
+    const before=Math.hypot(u.x-redirect.player.x,u.y-redirect.player.y);
+    redirect.update(dt);
+    assert.ok(Math.hypot(u.x-redirect.player.x,u.y-redirect.player.y)<before);
+  }
+});
+test('lure is opt-in, uses cast-time range and clears with the targeted enemy',()=>{
+  const ordinary=new WordBattle();advance(ordinary,.8);ordinary.choose('slash');
+  assert.equal(ordinary.select('lure'),false);
+  const escape=new WordBattle({mode:'escape'});assert.equal(escape.select('lure'),false);
+  const game=new WordBattle();advance(game,.8);game.choose('lure');
+  for(const e of game.enemies){e.x=game.player.x+110;e.y=game.player.y;}
+  game.cast();assert.deepEqual(game.lastCast,{word:'lure',count:0});assert.equal(game.lure,undefined);
+  const target=game.enemies[0];target.x=game.player.x+50;
+  game.cast();assert.equal(game.lure.targetId,target.ecsEntityId);
+  target.hp=0;game.removeDead();assert.equal(game.lure,undefined);
+});

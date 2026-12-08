@@ -7,7 +7,8 @@ export const WORDS = Object.freeze({
   burn:Object.freeze({glyph:'燃',range:95,cooldown:1.45,interval:.4,ticks:3,color:'#ff9869'}),
   firewall:Object.freeze({glyph:'火牆',offset:32,halfWidth:4,halfLength:36,cooldown:2.6,duration:2,interval:.4,color:'#f7b14e'}),
   ice:Object.freeze({glyph:'冰',range:95,cooldown:.9,duration:2.4,speedFactor:.35,color:'#9edcff'}),
-  seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'})
+  seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'}),
+  lure:Object.freeze({glyph:'誘影',range:95,cooldown:2.8,duration:2,offset:32,side:40,color:'#e6a9f0'})
 });
 export const ESCAPE=Object.freeze({x:270,y:110,radius:14,duration:4,ready:1.5});
 const MAX_STEP=.05;
@@ -22,7 +23,7 @@ export function wordHits(word, origin, angle, target) {
   const spec=WORDS[word];
   if(word==='slash') return Math.hypot(dx,dy)<=spec.range && along>=Math.hypot(dx,dy)*Math.cos(spec.halfAngle)-1e-9;
   if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
-  if(['burn','ice','seal'].includes(word)) return Math.hypot(dx,dy)<=spec.range;
+  if(['burn','ice','seal','lure'].includes(word)) return Math.hypot(dx,dy)<=spec.range;
   return false;
 }
 
@@ -129,6 +130,7 @@ export class WordBattle {
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
     if(this.escape&&!['slash','ice','seal'].includes(word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
+    if(word==='lure')return this.combat.focus==='lure';
     if(word==='ice')return this.combat.focus==='ice';
     if(word==='seal'){
       if(this.combat.focus!=='ice'||!this.combat.sealUnlocked)return false;
@@ -149,6 +151,24 @@ export class WordBattle {
     if(!nearest)return;
     const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
     p.facing=angle;
+    if(word==='lure'){
+      if(this.combat.focus!=='lure')return;
+      const applied=nearest.hp>0&&wordHits(word,p,angle,nearest);
+      this.lastCast={word,count:applied?1:0};this.effect=null;
+      if(applied){
+        // Place a fixed illusory target beyond and to the side of the enemy.
+        // Choose the side with more available space; no collision or speed modifier.
+        const candidates=[1,-1].map(side=>({
+          x:clamp(nearest.x+Math.cos(angle)*spec.offset-Math.sin(angle)*spec.side*side,12,ARENA.width-12),
+          y:clamp(nearest.y+Math.sin(angle)*spec.offset+Math.cos(angle)*spec.side*side,12,ARENA.height-12)
+        }));
+        const point=distance(nearest,candidates[0])>=distance(nearest,candidates[1])?candidates[0]:candidates[1];
+        this.world.removeComponent(this.playerId,'wordLure');
+        this.world.addComponent(this.playerId,'wordLure',{...point,targetId:nearest.ecsEntityId,remaining:spec.duration});
+        this.lastHit={...this.lastCast};
+      }
+      this.combat.cooldown=spec.cooldown;return;
+    }
     if(word==='firewall'){
       if(this.combat.focus!=='firewall')return;
       this.world.removeComponent(this.playerId,'wordWall');
@@ -193,6 +213,16 @@ export class WordBattle {
     this.combat.cooldown=spec.cooldown;
     this.removeDead();
   }
+  get lure(){return this.world.getComponent(this.playerId,'wordLure');}
+  moveEnemyToward(e,target,pursuit,radius){
+    const d=distance(target,e);
+    if(d>radius){
+      const step=Math.min(e.speed*pursuit,d-radius);
+      const dx=(target.x-e.x)/d*step,dy=(target.y-e.y)/d*step;
+      const movement=this.wall?wallSlide(this.wall,e,dx,dy):{x:dx,y:dy};
+      e.x+=movement.x;e.y+=movement.y;
+    }
+  }
   get wall(){return this.world.getComponent(this.playerId,'wordWall');}
   updateWall(dt){
     const wall=this.wall;if(!wall)return;
@@ -222,6 +252,7 @@ export class WordBattle {
   removeDead(){
     for(const e of this.enemies.filter(e=>e.hp===0)){this.world.destroyEntity(e.ecsEntityId);this.kills++;}
     this.enemies=this.enemies.filter(e=>e.hp>0);
+    if(this.lure&&!this.enemies.some(e=>e.ecsEntityId===this.lure.targetId))this.world.removeComponent(this.playerId,'wordLure');
   }
   updateBurns(dt){
     let killed=false;
@@ -247,21 +278,21 @@ export class WordBattle {
     p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);
     this.invulnerable=Math.max(0,this.invulnerable-dt);
     if(this.effect){this.effect.age+=dt;if(this.effect.age>=this.effect.duration)this.effect=null;}
+    const lure=this.lure;
     for(const e of this.enemies){
       const pursuit=this.pursuitTime(e,dt);
-      const d=distance(p,e);
-      if(d>p.radius+e.radius){
-        const step=Math.min(e.speed*pursuit,d-p.radius-e.radius);
-        const dx=(p.x-e.x)/d*step,dy=(p.y-e.y)/d*step;
-        const movement=this.wall?wallSlide(this.wall,e,dx,dy):{x:dx,y:dy};
-        e.x+=movement.x;e.y+=movement.y;
-      }
+      if(lure&&e.ecsEntityId===lure.targetId){
+        const diverted=Math.min(dt,lure.remaining);
+        this.moveEnemyToward(e,lure,diverted,0);
+        if(dt>diverted)this.moveEnemyToward(e,p,dt-diverted,p.radius+e.radius);
+      }else this.moveEnemyToward(e,p,pursuit,p.radius+e.radius);
       e.hit=Math.max(0,e.hit-dt);
       if(distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
         p.hp--;this.invulnerable=.9;
         if(p.hp<=0){this.status='dead';return;}
       }
     }
+    if(lure){lure.remaining-=dt;if(lure.remaining<=1e-9)this.world.removeComponent(this.playerId,'wordLure');}
     this.updateWall(dt);
     this.updateBurns(dt);
     this.combat.cooldown-=dt;

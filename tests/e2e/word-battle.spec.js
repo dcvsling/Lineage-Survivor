@@ -731,3 +731,70 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     });
   });
 }
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('lure flow '+viewport.width,()=>{
+    test.use({hasTouch:true,isMobile:true,deviceScaleFactor:2});
+    test('normal camp, lure redirects, switches attack and preserves saves '+viewport.width,async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        let enemies=[];window.lureFrame=null;window.lureGlyph=null;
+        const fill=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(ch,x,y,...args){
+          const result=fill.call(this,ch,x,y,...args);
+          if(this.canvas.id==='arena'){
+            if(ch==='誘影')window.lureGlyph={x,y};
+            if(ch==='狼'||ch==='影')enemies.push({x,y});
+            if(ch==='暮'){window.lureFrame={player:{x,y},enemies};enemies=[];}
+          }
+          return result;
+        };
+      });
+      await page.clock.install();await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      await page.getByRole('button',{name:'進入字戰',exact:true}).tap();
+      await page.clock.runFor(800);await expect(page.locator('#choice')).toBeVisible();
+      await page.locator('[data-focus=lure]').tap();
+      await page.clock.runFor(800);
+      await expect(page.locator('#last')).toHaveText('最近施放：誘影 引開 1 名');
+      await expect(page.locator('#lure-state')).toContainText('引開 1 名');
+      const a=await page.evaluate(()=>({frame:window.lureFrame,point:window.lureGlyph}));
+      expect(a.point).not.toBeNull();
+      const masks=await page.evaluate(()=>{
+        const c=document.createElement('canvas');c.width=c.height=48;
+        const g=c.getContext('2d');g.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
+        return ['誘','影','\uFFFD','\u{10FFFF}'].map(ch=>{
+          g.clearRect(0,0,48,48);g.fillText(ch,24,24);
+          return Array.from(g.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');
+        });
+      });
+      expect(masks[0]).not.toBe(masks[1]);expect(masks[0]).not.toBe(masks[2]);expect(masks[0]).not.toBe(masks[3]);
+      await page.locator('[data-word=slash]').tap();
+      const client=await page.context().newCDPSession(page);
+      const left=page.getByRole('button',{name:'向左'});
+      await left.scrollIntoViewIfNeeded();const box=await left.boundingBox();expect(box).not.toBeNull();
+      try{
+        await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+        await page.clock.runFor(400);
+        await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }finally{await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});await client.detach();}
+      const b=await page.evaluate(()=>window.lureFrame);
+      expect(b.player.x).toBeLessThan(a.frame.player.x-15);
+      expect(b.enemies[0].x).toBeGreaterThan(a.frame.enemies[0].x);
+      expect(b.enemies[1].x).toBeLessThan(a.frame.enemies[1].x);
+      await expect(page.locator('#active')).toContainText('斬');
+      await expect(page.locator('#lure-state')).toContainText('引開 1 名');
+      await testInfo.attach('lure-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.clock.runFor(1800);await expect(page.locator('#lure-state')).toHaveText('');
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  });
+}
