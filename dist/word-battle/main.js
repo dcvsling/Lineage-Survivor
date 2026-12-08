@@ -1,4 +1,4 @@
-import {WordBattle,WORDS,ARENA} from './model.js';
+import {WordBattle,WORDS,ARENA} from './model.js?v=2101e5081376c9d7';
 const $=id=>document.getElementById(id);
 const canvas=$('arena'),ctx=canvas.getContext('2d');
 const keys=new Set(),pointers=new Map();
