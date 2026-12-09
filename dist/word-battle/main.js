@@ -64,6 +64,22 @@ function glyph(text,x,y,color,scale,size=26){
   ctx.lineWidth=3/scale;ctx.strokeStyle='#0a120d';ctx.strokeText(text,x,y);
   ctx.fillStyle=color;ctx.fillText(text,x,y);
 }
+// Keep the label separate from actors while the ring stays at the true lure point.
+// Distances here are CSS pixels, independent of world collision and device DPR.
+function lureLabel(lure,scale){
+  const actors=[game.player,...game.enemies];
+  const candidates=[[0,0],[58,0],[-58,0],[0,58],[0,-58],[50,48],[-50,48],[50,-48],[-50,-48]];
+  let best=null,bestClearance=-Infinity;
+  for(const [dx,dy] of candidates){
+    const x=Math.max(29/scale,Math.min(ARENA.width-29/scale,lure.x+dx/scale));
+    const y=Math.max(17/scale,Math.min(ARENA.height-17/scale,lure.y+dy/scale));
+    // Reserve space for actor text, health, contact rings and overhead status.
+    const clearance=Math.min(...actors.map(a=>Math.max(Math.abs(x-a.x)*scale-47,(y-a.y)*scale-39,(a.y-y)*scale-58)));
+    if(clearance>=0)return {x,y};
+    if(clearance>bestClearance){best={x,y};bestClearance=clearance;}
+  }
+  return best; // crowded scenes: use the least overlapping candidate
+}
 function render(){
   if(!game)return;
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
@@ -99,9 +115,27 @@ function render(){
   if(lure){
     const target=game.enemies.find(e=>e.ecsEntityId===lure.targetId);
     ctx.save();ctx.strokeStyle=WORDS.lure.color;ctx.lineWidth=1.5/scale;ctx.setLineDash([4/scale,4/scale]);
-    if(target){ctx.beginPath();ctx.moveTo(target.x,target.y);ctx.lineTo(lure.x,lure.y);ctx.stroke();}
-    ctx.beginPath();ctx.arc(lure.x,lure.y,18/scale,0,2*Math.PI);ctx.stroke();ctx.restore();
-    glyph('誘影',lure.x,lure.y,WORDS.lure.color,scale,26);
+    if(target){
+      ctx.beginPath();ctx.moveTo(target.x,target.y);ctx.lineTo(lure.x,lure.y);ctx.stroke();
+      const dx=lure.x-target.x,dy=lure.y-target.y,d=Math.hypot(dx,dy);
+      if(d*scale>25){
+        // Arrow on the route, pointing toward the actual destination.
+        const ux=dx/d,uy=dy/d,x=target.x+dx*.5,y=target.y+dy*.5;
+        ctx.setLineDash([]);ctx.beginPath();
+        ctx.moveTo(x+ux*5/scale,y+uy*5/scale);
+        ctx.lineTo(x-ux*5/scale-uy*4/scale,y-uy*5/scale+ux*4/scale);
+        ctx.moveTo(x+ux*5/scale,y+uy*5/scale);
+        ctx.lineTo(x-ux*5/scale+uy*4/scale,y-uy*5/scale-ux*4/scale);ctx.stroke();
+        ctx.setLineDash([4/scale,4/scale]);
+      }
+    }
+    ctx.beginPath();ctx.arc(lure.x,lure.y,18/scale,0,2*Math.PI);ctx.stroke();
+    const label=lureLabel(lure,scale);
+    if(Math.hypot(label.x-lure.x,label.y-lure.y)*scale>1){
+      ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(lure.x,lure.y);ctx.lineTo(label.x,label.y);ctx.stroke();
+    }
+    ctx.restore();
+    glyph('誘影',label.x,label.y,WORDS.lure.color,scale,26);
   }
   const f=game.effect;
   if(f&&['burn','ice','seal'].includes(f.word)){

@@ -740,11 +740,32 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
         let enemies=[];window.lureFrame=null;window.lureGlyph=null;
-        const fill=CanvasRenderingContext2D.prototype.fillText;
+        const proto=CanvasRenderingContext2D.prototype;
+        const transform=proto.setTransform,arc=proto.arc,move=proto.moveTo,line=proto.lineTo;
+        proto.setTransform=function(...args){
+          if(this.canvas.id==='arena')window.lureVisual={label:null,marker:null,point:null,route:[],scale:0};
+          return transform.apply(this,args);
+        };
+        proto.arc=function(x,y,r,...args){
+          if(this.canvas.id==='arena'&&this.strokeStyle==='#e6a9f0'&&this.getLineDash().length){
+            window.lureVisual.point={x,y};
+            window.lureVisual.scale=18/r;
+          }
+          return arc.call(this,x,y,r,...args);
+        };
+        for(const [name,original] of [['moveTo',move],['lineTo',line]]){
+          proto[name]=function(x,y){
+            if(this.canvas.id==='arena'&&this.strokeStyle==='#e6a9f0'&&this.getLineDash().length)
+              window.lureVisual.route.push({x,y});
+            return original.call(this,x,y);
+          };
+        }
+        const fill=proto.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(ch,x,y,...args){
           const result=fill.call(this,ch,x,y,...args);
           if(this.canvas.id==='arena'){
-            if(ch==='誘影')window.lureGlyph={x,y};
+            if(ch==='誘影'){window.lureGlyph={x,y};window.lureVisual.label={x,y};}
+            if(ch==='誘')window.lureVisual.marker={x,y};
             if(ch==='狼'||ch==='影')enemies.push({x,y});
             if(ch==='暮'){window.lureFrame={player:{x,y},enemies};enemies=[];}
           }
@@ -765,6 +786,21 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#lure-state')).toContainText('引開 1 名');
       const a=await page.evaluate(()=>({frame:window.lureFrame,point:window.lureGlyph}));
       expect(a.point).not.toBeNull();
+      const visual=await page.evaluate(()=>window.lureVisual);
+      expect(visual.point).not.toBeNull();
+      expect(visual.route[0]).toEqual(a.frame.enemies[0]);
+      expect(visual.route[1]).toEqual(visual.point);
+      expect(visual.marker.x).toBeCloseTo(a.frame.enemies[0].x,5);
+      expect(visual.marker.y+26/visual.scale).toBeCloseTo(a.frame.enemies[0].y,5);
+      // The normal second wave puts another wolf next to the actual phantom.
+      // The text must move away without moving the destination or losing the marker.
+      expect(Math.hypot(visual.point.x-a.frame.enemies[2].x,visual.point.y-a.frame.enemies[2].y)*visual.scale).toBeLessThan(30);
+      expect(visual.label).not.toEqual(visual.point);
+      for(const actor of [a.frame.player,...a.frame.enemies]){
+        const dx=Math.abs(visual.label.x-actor.x)*visual.scale;
+        const dy=(visual.label.y-actor.y)*visual.scale;
+        expect(Math.max(dx-47,dy-39,-dy-58)).toBeGreaterThanOrEqual(-.001);
+      }
       const masks=await page.evaluate(()=>{
         const c=document.createElement('canvas');c.width=c.height=48;
         const g=c.getContext('2d');g.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
@@ -791,6 +827,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#lure-state')).toContainText('引開 1 名');
       await testInfo.attach('lure-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       await page.clock.runFor(1800);await expect(page.locator('#lure-state')).toHaveText('');
+      expect(await page.evaluate(()=>window.lureVisual)).toMatchObject({label:null,marker:null,point:null,route:[]});
       const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
       expect(await stored()).toEqual([primary,backup]);
       await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
