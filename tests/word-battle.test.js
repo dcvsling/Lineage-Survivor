@@ -490,5 +490,7 @@ test('返 swept capsule excludes side targets, respects arena edge and only unlo
   game.cast();const blade=game.returnBlade;
   assert.equal(blade.end.x,308);
   game.cast();assert.equal(game.returnBlade,blade);
+  // Isolate this blade's lifetime from the next automatic cast.
+  assert.equal(game.select('slash'),true);game.combat.cooldown=10;
   advance(game,.2);assert.equal(game.returnBlade,undefined);
 });
