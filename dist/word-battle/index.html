@@ -4,7 +4,7 @@
 <body>
 <header><div><strong>暮林遠征</strong><span>字戰試煉 · 原型</span></div><a href="../">返回原版營地</a></header>
 <main>
-<section id="intro"><h1>以字為刃</h1><p>你是「暮」。在狼與影的包圍中移動，自動瞄準最近的敵人。先試「斬」的近身扇面，再選擇精進方向，解鎖直線貫穿的「穿」與單體持續傷害的「燃」。燃附著後每 0.4 秒扣血，共三跳；切換招式也不會停止燃燒。</p><p>也可選擇「火＋牆」合成：築起短暫的火牆，阻擋敵人並在接觸時扣血，玩家可自由穿過。也可選「冰＋封」：先冰住一名追兵使其減速，再用封令同一名敵人短暫停止移動，兩招不扣血。也可選「誘＋影」：把一名敵人引向短暫幻影，其他敵人照常追你。也可選「返」：擲出的字飛到遠端後追向移動中的你，去回程各可命中一次；走位能改變回程路線。</p><p>本原型只有三波敵人，不讀取或寫入原版傳承。</p><button id="start">進入字戰</button><p>另有獨立的短走位試煉：狼比你快，準備倒數後向右移動，4 秒內抵達「離」。已選冰（5），成功減速後可預選封（6）；也可選斬（1）比較不用控制的結果。碰到敵人即失敗。</p><button id="start-escape">冰封走位試煉</button></section>
+<section id="intro"><h1>以字為刃</h1><p>你是「暮」。在狼與影的包圍中移動，自動瞄準最近的敵人。先試「斬」的近身扇面，再選擇精進方向，解鎖直線貫穿的「穿」與單體持續傷害的「燃」。燃附著後每 0.4 秒扣血，共三跳；切換招式也不會停止燃燒。</p><p>也可選擇「火＋牆」合成：築起短暫的火牆，阻擋敵人並在接觸時扣血，玩家可自由穿過。也可選「冰＋封」：先冰住一名追兵使其減速，再用封令同一名敵人短暫停止移動，兩招不扣血。也可選「誘＋影」：把一名敵人引向短暫幻影，其他敵人照常追你。也可選「返」：擲出的字飛到遠端後追向移動中的你，去回程各可命中一次；走位能改變回程路線。</p><p>本原型只有三波敵人，不讀取或寫入原版傳承。</p><button id="start">進入字戰</button><p>另有獨立的短走位試煉：狼比你快，準備倒數後向右移動，4 秒內抵達「離」。已選冰（5），成功減速後可預選封（6）；也可選斬（1）比較不用控制的結果。碰到敵人即失敗。</p><button id="start-escape">冰封走位試煉</button><p>另一個短試煉比較「返」的路線：三個不動、無接觸傷害的字靶，每次自動擲出一枚字刃。先站定看結果，再重試，字刃擲出後向下走到折返時放手，觀察側方的「影」是否被命中。不是勝負考驗。</p><button id="start-return-trial">返刃路徑對照</button></section>
 <section id="battle" hidden>
 <div id="hud"><span id="wave"></span><span id="hp"></span><span id="remaining"></span><span id="kills"></span></div>
 <canvas id="arena" aria-label="字戰戰場：暮是玩家，狼和影是敵人"></canvas>
@@ -14,6 +14,6 @@
 <div class="words"><button data-word="slash" aria-label="斬：近身扇面">斬 <small>1</small></button><button data-word="pierce" aria-label="穿：直線貫穿" disabled>穿 <small>2</small></button><button data-word="burn" aria-label="燃：單體持續傷害" disabled>燃 <small>3</small></button><button data-word="firewall" aria-label="火牆：阻隔與接觸傷害" disabled>火牆 <small>4</small></button><button data-word="ice" aria-label="冰：單體減速" hidden disabled>冰 <small>5</small></button><button data-word="seal" aria-label="封：束縛已冰敵人" hidden disabled>封 <small>6</small></button><button data-word="lure" aria-label="誘影：引開一名追兵" hidden disabled>誘影 <small>7</small></button><button data-word="return" aria-label="返：去回程傷害" hidden disabled>返 <small>8</small></button></div></div>
 <!-- Keep result actions below held touch controls so the panel cannot replace a movement button on release. -->
 <section id="end" hidden><strong id="result"></strong><button id="retry">再次試煉</button><button id="back-to-intro">返回試煉選擇</button></section>
-<p id="classic-help" class="help">WASD／方向鍵或觸控移動；1／2／3 切換自動攻擊，合成火牆後可用 4；冰＋封流派用 5 減速，再用 6 束縛（需先成功冰住敵人）。誘＋影流派用 7 引開一名敵人；切換攻擊不解除幻影。返流派用 8 擲出回返字刃，移動可引導回程，切招不收回字刃。橘圈代表敵人即將接觸。</p><p id="escape-help" class="help" hidden>準備時可長按右／D；倒數結束開始移動。4 秒內抵達「離」，一次接觸即失敗。冰成功後切封，再繼續向右；斬可作無控制對照。</p>
+<p id="classic-help" class="help">WASD／方向鍵或觸控移動；1／2／3 切換自動攻擊，合成火牆後可用 4；冰＋封流派用 5 減速，再用 6 束縛（需先成功冰住敵人）。誘＋影流派用 7 引開一名敵人；切換攻擊不解除幻影。返流派用 8 擲出回返字刃，移動可引導回程，切招不收回字刃。橘圈代表敵人即將接觸。</p><p id="escape-help" class="help" hidden>準備時可長按右／D；倒數結束開始移動。4 秒內抵達「離」，一次接觸即失敗。冰成功後切封，再繼續向右；斬可作無控制對照。</p><p id="return-trial-help" class="help" hidden>倒數後自動擲出一枚返刃。第一次站定；再試一次，去程向下移動、折返時放手。觀察下方「影」的命中次數；兩種操作都可完成。</p>
 </section>
-</main><script type="module" src="main.js?v=1d0c13e2d6acc9c9"></script></body></html>
+</main><script type="module" src="main.js?v=3b1a082fb23b9e32"></script></body></html>
