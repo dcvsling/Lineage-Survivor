@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {WordBattle,wordHits,wallMoveFraction,wallTouches,wallSlide} from '../dist/word-battle/model.js';
+import {WordBattle,wordHits,wallMoveFraction,wallTouches,wallSlide,returnSegmentHits} from '../dist/word-battle/model.js';
 
 test('斬 hits the side of its forward fan, not behind or outside range',()=>{
   const origin={x:0,y:0};
@@ -445,4 +445,52 @@ test('lure is opt-in, uses cast-time range and clears with the targeted enemy',(
   const target=game.enemies[0];target.x=game.player.x+50;
   game.cast();assert.equal(game.lure.targetId,target.ecsEntityId);
   target.hp=0;game.removeDead();assert.equal(game.lure,undefined);
+});
+
+test('返 travels before damaging, hits once per leg, and changing the catch position changes the victims',()=>{
+  for(const dt of [.05,1/60]){
+    const run=move=>{
+      const game=new WordBattle();advance(game,.8);assert.equal(game.choose('return'),true);
+      const [near,far,side]=game.enemies;
+      for(const [e,x,y] of [[near,145,110],[far,195,110],[side,165,138]]){
+        e.x=x;e.y=y;e.speed=0;e.hp=e.maxHp=5;
+      }
+      game.cast();
+      assert.deepEqual([near.hp,far.hp,side.hp],[5,5,5]);
+      const blade=game.returnBlade;
+      assert.equal(blade.phase,'out');
+      assert.equal(game.select('slash'),true);game.combat.cooldown=10;
+      for(let i=0;i<Math.round(.2/dt);i++)game.update(dt,{x:0,y:move?1:0});
+      assert.deepEqual([near.hp,far.hp,side.hp],[5,5,5]);
+      for(let i=0;i<Math.round(.6/dt);i++)game.update(dt,{x:0,y:move?1:0});
+      assert.equal(blade.phase,'back');assert.equal(blade.outHits,2);
+      assert.deepEqual([near.hp,far.hp,side.hp],[4,4,5]);
+      for(let i=0;i<Math.ceil(2/dt)&&game.returnBlade;i++)game.update(dt);
+      assert.equal(game.returnBlade,undefined);assert.equal(blade.cast.caught,true);
+      assert.equal(game.combat.word,'slash');
+      return {near:near.hp,far:far.hp,side:side.hp,blade};
+    };
+    const still=run(false),moving=run(true);
+    assert.deepEqual([still.near,still.far,still.side],[3,3,5]);
+    assert.equal(still.blade.backHits,2);
+    assert.equal(moving.side,4);assert.equal(moving.near,4);
+    assert.ok(moving.blade.backHits>=1);
+  }
+});
+test('返 swept capsule excludes side targets, respects arena edge and only unlocks in its own focus',()=>{
+  assert.equal(returnSegmentHits({x:0,y:0},{x:20,y:0},{x:10,y:10}),true);
+  assert.equal(returnSegmentHits({x:0,y:0},{x:20,y:0},{x:10,y:10.01}),false);
+  assert.equal(returnSegmentHits({x:0,y:0},{x:20,y:0},{x:31,y:0}),false);
+  const ordinary=new WordBattle();advance(ordinary,.8);ordinary.choose('slash');
+  assert.equal(ordinary.select('return'),false);
+  assert.equal(new WordBattle({mode:'escape'}).select('return'),false);
+  const game=new WordBattle();advance(game,.8);game.choose('return');
+  game.player.x=300;game.player.y=110;
+  for(const e of game.enemies){e.x=308;e.y=110;e.speed=0;e.hp=5;}
+  game.cast();const blade=game.returnBlade;
+  assert.equal(blade.end.x,308);
+  game.cast();assert.equal(game.returnBlade,blade);
+  // Isolate this blade's lifetime from the next automatic cast.
+  assert.equal(game.select('slash'),true);game.combat.cooldown=10;
+  advance(game,.2);assert.equal(game.returnBlade,undefined);
 });

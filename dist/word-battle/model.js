@@ -8,7 +8,8 @@ export const WORDS = Object.freeze({
   firewall:Object.freeze({glyph:'火牆',offset:32,halfWidth:4,halfLength:36,cooldown:2.6,duration:2,interval:.4,color:'#f7b14e'}),
   ice:Object.freeze({glyph:'冰',range:95,cooldown:.9,duration:2.4,speedFactor:.35,color:'#9edcff'}),
   seal:Object.freeze({glyph:'封',range:95,cooldown:1.25,duration:1,speedFactor:0,color:'#b6b8ff'}),
-  lure:Object.freeze({glyph:'誘影',range:95,cooldown:2.8,duration:2,offset:32,side:40,color:'#e6a9f0'})
+  lure:Object.freeze({glyph:'誘影',range:95,cooldown:2.8,duration:2,offset:32,side:40,color:'#e6a9f0'}),
+  return:Object.freeze({glyph:'返',range:112,radius:10,speed:140,returnSpeed:170,cooldown:2.6,color:'#f5e88b'})
 });
 export const ESCAPE=Object.freeze({x:270,y:110,radius:14,duration:4,ready:1.5});
 const MAX_STEP=.05;
@@ -25,6 +26,13 @@ export function wordHits(word, origin, angle, target) {
   if(word==='pierce') return along>=0 && along<=spec.range && Math.abs(across)<=spec.halfWidth;
   if(['burn','ice','seal','lure'].includes(word)) return Math.hypot(dx,dy)<=spec.range;
   return false;
+}
+
+// A moving projectile sweeps a capsule along each travelled segment.
+export function returnSegmentHits(from,to,target){
+  const dx=to.x-from.x,dy=to.y-from.y,length2=dx*dx+dy*dy;
+  const t=length2?clamp(((target.x-from.x)*dx+(target.y-from.y)*dy)/length2,0,1):0;
+  return Math.hypot(target.x-from.x-t*dx,target.y-from.y-t*dy)<=WORDS.return.radius+1e-9;
 }
 
 // The wall's normal points toward the original target; its tangent is the long axis.
@@ -131,6 +139,7 @@ export class WordBattle {
     if(this.escape&&!['slash','ice','seal'].includes(word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
     if(word==='lure')return this.combat.focus==='lure';
+    if(word==='return')return this.combat.focus==='return';
     if(word==='ice')return this.combat.focus==='ice';
     if(word==='seal'){
       if(this.combat.focus!=='ice'||!this.combat.sealUnlocked)return false;
@@ -151,6 +160,18 @@ export class WordBattle {
     if(!nearest)return;
     const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
     p.facing=angle;
+    if(word==='return'){
+      if(this.combat.focus!=='return')return;
+      // One blade at a time. A long return never deletes an active projectile.
+      if(this.returnBlade){this.combat.cooldown=.1;return;}
+      const ux=Math.cos(angle),uy=Math.sin(angle);
+      const edge=(v,u,max)=>u>1e-9?(max-12-v)/u:u<-1e-9?(12-v)/u:Infinity;
+      const reach=Math.max(0,Math.min(spec.range,edge(p.x,ux,ARENA.width),edge(p.y,uy,ARENA.height)));
+      const cast={word,count:0,launched:true};
+      this.lastCast=cast;this.effect=null;
+      this.world.addComponent(this.playerId,'wordReturn',{x:p.x,y:p.y,end:{x:p.x+ux*reach,y:p.y+uy*reach},phase:'out',seen:new Set(),outHits:0,backHits:0,cast});
+      this.combat.cooldown=spec.cooldown;return;
+    }
     if(word==='lure'){
       if(this.combat.focus!=='lure')return;
       const applied=nearest.hp>0&&wordHits(word,p,angle,nearest);
@@ -212,6 +233,35 @@ export class WordBattle {
     }
     this.combat.cooldown=spec.cooldown;
     this.removeDead();
+  }
+  get returnBlade(){return this.world.getComponent(this.playerId,'wordReturn');}
+  finishReturn(caught=false){
+    const blade=this.returnBlade;if(!blade)return;
+    blade.cast.finished=true;blade.cast.caught=caught;
+    this.world.removeComponent(this.playerId,'wordReturn');
+  }
+  updateReturn(dt){
+    const blade=this.returnBlade;if(!blade)return;
+    // Consume the leftover step at turnaround; the return targets the
+    // player's current position, not the original cast location.
+    let left=dt;
+    while(left>1e-9){
+      const out=blade.phase==='out',target=out?blade.end:this.player;
+      const speed=out?WORDS.return.speed:WORDS.return.returnSpeed;
+      const d=distance(blade,target),travel=Math.min(d,speed*left);
+      const next=d>1e-9?{x:blade.x+(target.x-blade.x)*travel/d,y:blade.y+(target.y-blade.y)*travel/d}:{x:blade.x,y:blade.y};
+      for(const e of this.enemies){
+        if(e.hp<=0||blade.seen.has(e.ecsEntityId)||!returnSegmentHits(blade,next,e))continue;
+        blade.seen.add(e.ecsEntityId);e.hp=Math.max(0,e.hp-1);e.hit=.2;
+        if(out)blade.outHits++;else blade.backHits++;
+        blade.cast.count++;this.lastHit={word:'return',count:blade.cast.count};
+      }
+      blade.x=next.x;blade.y=next.y;left-=travel/speed;
+      this.removeDead();
+      if(travel<d-1e-9)break;
+      if(out){blade.phase='back';blade.seen.clear();}
+      else{this.finishReturn(true);break;}
+    }
   }
   get lure(){return this.world.getComponent(this.playerId,'wordLure');}
   moveEnemyToward(e,target,pursuit,radius){
@@ -295,6 +345,7 @@ export class WordBattle {
     if(lure){lure.remaining-=dt;if(lure.remaining<=1e-9)this.world.removeComponent(this.playerId,'wordLure');}
     this.updateWall(dt);
     this.updateBurns(dt);
+    this.updateReturn(dt);
     this.combat.cooldown-=dt;
     if(this.combat.cooldown<=0)this.cast();
     // The optional escape fixture ends on reaching the exit, not killing a wave.
@@ -304,6 +355,7 @@ export class WordBattle {
       return;
     }
     if(this.enemies.length===0){
+      this.finishReturn();
       if(this.wave===1)this.status='upgrade';
       else if(this.wave===2){this.world.removeComponent(this.playerId,'wordWall');this.wave=3;this.spawnWave();}
       else {this.world.removeComponent(this.playerId,'wordWall');this.status='victory';}
