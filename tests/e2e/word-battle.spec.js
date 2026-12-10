@@ -908,3 +908,46 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     });
   });
 }
+
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('optional return comparison '+viewport.width,()=>{
+    test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
+    test('same start, standing then moving, actual side hit and stable result',async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.clock.install();await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      await page.getByRole('button',{name:'返刃路徑對照',exact:true}).tap();
+      await page.clock.runFor(1550);
+      await expect(page.locator('#return-state')).toContainText('去程');
+      await page.clock.runFor(1800);
+      await expect(page.locator('#result')).toHaveText('比較完成：去程 2 次／回程 2 次；側方影 0 次命中');
+      await expect(page.locator('#return-state')).toHaveText('');
+      await page.getByRole('button',{name:'再次試煉'}).tap();
+      await page.clock.runFor(1550);
+      await expect(page.locator('#return-state')).toContainText('去程');
+      const client=await page.context().newCDPSession(page);
+      const down=page.getByRole('button',{name:'向下'});
+      await down.scrollIntoViewIfNeeded();const box=await down.boundingBox();expect(box).not.toBeNull();
+      try{
+        await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+        await page.clock.runFor(800);
+        await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      }finally{await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});await client.detach();}
+      await page.clock.runFor(1800);
+      await expect(page.locator('#result')).toContainText('側方影 1 次命中');
+      await expect(page.locator('#return-state')).toHaveText('');
+      await expect(page.locator('#end')).toBeVisible();
+      await testInfo.attach('return-trial-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  });
+}
