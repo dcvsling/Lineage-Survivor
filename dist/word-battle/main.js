@@ -1,4 +1,4 @@
-import {WordBattle,WORDS,ARENA} from './model.js?v=29563e027fd8e4e9';
+import {WordBattle,WORDS,ARENA} from './model.js?v=1f17f0c953b081ef';
 const $=id=>document.getElementById(id);
 const canvas=$('arena'),ctx=canvas.getContext('2d');
 const keys=new Set(),pointers=new Map();
@@ -12,6 +12,7 @@ function begin(mode='classic'){
 $('start').onclick=()=>begin();
 $('start-escape').onclick=()=>begin('escape');
 $('start-return-trial').onclick=()=>begin('return-trial');
+$('start-return-trial-upper').onclick=()=>begin('return-trial-upper');
 $('retry').onclick=()=>begin(game?.mode||'classic');
 $('back-to-intro').onclick=()=>{game=null;keys.clear();pointers.clear();$('battle').hidden=true;$('intro').hidden=false;};
 for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
@@ -36,6 +37,7 @@ function sync(){
   $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
   $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=game.returnTrial?'側方影：'+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中':game.escape?'目標：離':'擊倒 '+game.kills;
   $('classic-help').hidden=Boolean(game.escape||game.returnTrial);$('escape-help').hidden=!game.escape;$('return-trial-help').hidden=!game.returnTrial;
+  if(game.returnTrial)$('return-trial-help').textContent=game.mode==='return-trial-upper'?'上側鏡像：影在上方。可先沿用向下走位，再重試從倒數時按住「↑」直到比較完成。比較側方影命中次數，並非勝負。':'倒數後自動擲出一枚返刃。第一次站定。第二次從倒數時就按住「↓」直到比較完成。觀察側方「影」的命中次數；兩種操作都可完成。';
   const cast=game.lastCast;
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   if(cast&&['ice','seal'].includes(cast.word))
