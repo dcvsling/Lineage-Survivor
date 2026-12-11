@@ -947,6 +947,28 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#return-state')).toHaveText('');
       await expect(page.locator('#end')).toBeVisible();
       await testInfo.attach('return-trial-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.getByRole('button',{name:'返回試煉選擇'}).tap();
+      await page.getByRole('button',{name:'返刃路徑對照（上側鏡像）',exact:true}).tap();
+      await expect(page.locator('#return-trial-help')).toContainText('上側鏡像');
+      const hold=async(name,side)=>{
+        const c=await page.context().newCDPSession(page);
+        const direction=page.getByRole('button',{name});
+        await direction.scrollIntoViewIfNeeded();const b=await direction.boundingBox();expect(b).not.toBeNull();
+        try{
+          await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+b.width/2,y:b.y+b.height/2}]});
+          await page.clock.runFor(3400);
+          await expect(page.locator('#result')).toContainText('側方影 '+side+' 次命中');
+          await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        }finally{await c.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});await c.detach();}
+        await expect(page.locator('#end')).toBeVisible();
+        await expect(page.locator('#result')).toContainText('側方影 '+side+' 次命中');
+        await expect(page.locator('#return-state')).toHaveText('');
+      };
+      await hold('向下',0);
+      await page.getByRole('button',{name:'再次試煉'}).tap();
+      await expect(page.locator('#return-trial-help')).toContainText('上側鏡像');
+      await hold('向上',1);
+      await testInfo.attach('return-trial-upper-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
       expect(await stored()).toEqual([primary,backup]);
       await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
