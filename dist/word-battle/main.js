@@ -1,4 +1,4 @@
-import {WordBattle,WORDS,ARENA} from './model.js?v=a42e4cdc53ce6a2e';
+import {WordBattle,WORDS,ARENA} from './model.js?v=29563e027fd8e4e9';
 const $=id=>document.getElementById(id);
 const canvas=$('arena'),ctx=canvas.getContext('2d');
 const keys=new Set(),pointers=new Map();
@@ -11,7 +11,8 @@ function begin(mode='classic'){
 }
 $('start').onclick=()=>begin();
 $('start-escape').onclick=()=>begin('escape');
-$('retry').onclick=()=>begin(game?.escape?'escape':'classic');
+$('start-return-trial').onclick=()=>begin('return-trial');
+$('retry').onclick=()=>begin(game?.mode||'classic');
 $('back-to-intro').onclick=()=>{game=null;keys.clear();pointers.clear();$('battle').hidden=true;$('intro').hidden=false;};
 for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
 for(const button of document.querySelectorAll('[data-word]'))button.onclick=()=>{game?.select(button.dataset.word);sync();};
@@ -30,10 +31,11 @@ window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
 document.addEventListener('visibilitychange',()=>{keys.clear();pointers.clear();last=performance.now();});
 function sync(){
   if(!game)return;
-  $('wave').textContent=game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
+  $('wave').textContent=game.returnTrial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'返刃路徑對照'):
+    game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
   $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
-  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=game.escape?'目標：離':'擊倒 '+game.kills;
-  $('classic-help').hidden=Boolean(game.escape);$('escape-help').hidden=!game.escape;
+  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=game.returnTrial?'側方影：'+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中':game.escape?'目標：離':'擊倒 '+game.kills;
+  $('classic-help').hidden=Boolean(game.escape||game.returnTrial);$('escape-help').hidden=!game.escape;$('return-trial-help').hidden=!game.returnTrial;
   const cast=game.lastCast;
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
   if(cast&&['ice','seal'].includes(cast.word))
@@ -52,11 +54,12 @@ function sync(){
   const word=WORDS[game.combat.word];
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵',return:'去回程各命中一次'}[game.combat.word]);
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
-  $('result').textContent=game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
+  $('result').textContent=game.returnTrial?('比較完成：去程 '+(game.returnTrial.shot?.outHits||0)+' 次／回程 '+(game.returnTrial.shot?.backHits||0)+' 次；側方影 '+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中'):
+    game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
     button.disabled=!game.canSelect(button.dataset.word);
     const w=button.dataset.word;
-    button.hidden=game.escape? !['slash','ice','seal'].includes(w):((['ice','seal'].includes(w)&&game.combat.focus!=='ice')||(w==='lure'&&game.combat.focus!=='lure')||(w==='return'&&game.combat.focus!=='return'));
+    button.hidden=game.returnTrial?w!=='return':game.escape? !['slash','ice','seal'].includes(w):((['ice','seal'].includes(w)&&game.combat.focus!=='ice')||(w==='lure'&&game.combat.focus!=='lure')||(w==='return'&&game.combat.focus!=='return'));
     button.setAttribute('aria-pressed',String(button.dataset.word===game.combat.word));
   }
 }
@@ -188,7 +191,7 @@ function render(){
     if(cold)glyph(WORDS[cold.stage].glyph,e.x+(burn?19/scale:0),e.y-26/scale,WORDS[cold.stage].color,scale,26);
   }
   for(const e of game.enemies){
-    if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
+    if(!game.returnTrial&&Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
       ctx.strokeStyle='#ffa166';ctx.lineWidth=2/scale;ctx.beginPath();ctx.arc(e.x,e.y,17/scale,0,2*Math.PI);ctx.stroke();
     }
   }

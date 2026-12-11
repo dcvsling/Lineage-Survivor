@@ -494,3 +494,32 @@ test('返 swept capsule excludes side targets, respects arena edge and only unlo
   assert.equal(game.select('slash'),true);game.combat.cooldown=10;
   advance(game,.2);assert.equal(game.returnBlade,undefined);
 });
+
+
+test('optional 返 trial starts identically, launches once, and compares actual side hits',()=>{
+  for(const dt of [.05,1/60]){
+    const run=move=>{
+      const game=new WordBattle({mode:'return-trial'});
+      assert.equal(game.canSelect('slash'),false);
+      assert.equal(game.canSelect('return'),true);
+      const start=game.enemies.map(e=>[e.x,e.y,e.hp,e.speed]);
+      while(game.ready>1e-9)game.update(dt,{x:0,y:1});
+      assert.deepEqual([game.player.x,game.player.y],[105,110]);
+      assert.deepEqual(game.enemies.map(e=>[e.x,e.y,e.hp,e.speed]),start);
+      assert.equal(game.returnBlade.phase,'out');
+      assert.equal(game.returnTrial.shot.outHits,0);
+      for(let i=0;i<Math.round(.8/dt);i++)game.update(dt,{x:0,y:move?1:0});
+      for(let i=0;i<Math.ceil(3/dt)&&game.status==='playing';i++)game.update(dt);
+      assert.equal(game.status,'victory');
+      assert.equal(game.returnBlade,undefined);
+      assert.equal(game.returnTrial.shot.cast.caught,true);
+      const time=game.time;game.update(dt,{x:1,y:0});assert.equal(game.time,time);
+      assert.equal(game.player.hp,6);
+      return [game.returnTrial.shot.outHits,game.returnTrial.shot.backHits,5-game.returnTrial.side.hp];
+    };
+    assert.deepEqual(run(false),[2,2,0]);
+    const moved=run(true);assert.equal(moved[0],2);assert.equal(moved[2],1);
+  }
+  assert.equal(new WordBattle().returnTrial,null);
+  assert.equal(new WordBattle({mode:'escape'}).returnTrial,null);
+});
