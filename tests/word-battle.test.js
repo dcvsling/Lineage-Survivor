@@ -523,3 +523,18 @@ test('optional 返 trial starts identically, launches once, and compares actual 
   assert.equal(new WordBattle().returnTrial,null);
   assert.equal(new WordBattle({mode:'escape'}).returnTrial,null);
 });
+
+test('mirrored 返 trial rewards the actual side, not a fixed down input',()=>{
+  for(const dt of [.05,1/60])for(const mode of ['return-trial','return-trial-upper'])for(const y of [-1,0,1])for(const delay of [0,.05,.1]){
+    const game=new WordBattle({mode});
+    while(game.ready>1e-9)game.update(dt,{x:0,y});
+    assert.deepEqual([game.player.x,game.player.y],[105,110]);
+    assert.equal(game.returnTrial.side.y,110+(mode==='return-trial-upper'?-28:28));
+    for(let i=0;i<Math.ceil(4/dt)&&game.status==='playing';i++)game.update(dt,{x:0,y:i*dt>=delay?y:0});
+    assert.equal(game.status,'victory');
+    assert.equal(game.returnBlade,undefined);
+    assert.equal(game.returnTrial.shot.cast.caught,true);
+    assert.equal(game.returnTrial.shot.outHits,2);
+    assert.equal(5-game.returnTrial.side.hp,Number(mode==='return-trial-upper'?y===-1:y===1));
+  }
+});
