@@ -97,13 +97,13 @@ export class WordBattle {
       Object.assign(this.combat,{word:'ice',focus:'ice',cooldown:.2});
       this.spawn(-60,0,'wolf',9,110);
       this.spawn(95,-80,'shade',9,30);
-    }else if(mode==='return-trial'){
+    }else if(mode==='return-trial'||mode==='return-trial-upper'){
       // Fixed, harmless targets: identical starting geometry on every retry.
       this.ready=1.5;
       Object.assign(this.combat,{word:'return',focus:'return',cooldown:0});
       this.spawn(40,0,'wolf',5,0);
       this.spawn(90,0,'wolf',5,0);
-      this.spawn(60,28,'shade',5,0);
+      this.spawn(60,mode==='return-trial-upper'?-28:28,'shade',5,0);
       this.returnTrial={side:this.enemies[2],shot:null};
     }else this.spawnWave();
   }
