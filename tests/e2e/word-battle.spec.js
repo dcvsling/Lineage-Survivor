@@ -929,17 +929,20 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#result')).toHaveText('比較完成：去程 2 次／回程 2 次；側方影 0 次命中');
       await expect(page.locator('#return-state')).toHaveText('');
       await page.getByRole('button',{name:'再次試煉'}).tap();
-      await page.clock.runFor(1550);
-      await expect(page.locator('#return-state')).toContainText('去程');
+      await expect(page.locator('#wave')).toContainText('準備');
       const client=await page.context().newCDPSession(page);
       const down=page.getByRole('button',{name:'向下'});
       await down.scrollIntoViewIfNeeded();const box=await down.boundingBox();expect(box).not.toBeNull();
       try{
         await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+        // Hold the visible direction through countdown, launch, and catch.
         await page.clock.runFor(800);
+        await expect(page.locator('#wave')).toContainText('準備');
+        await expect(page.locator('#return-state')).toHaveText('');
+        await page.clock.runFor(2600);
+        await expect(page.locator('#result')).toHaveText(/比較完成：去程 2 次／回程 \d+ 次；側方影 1 次命中/);
         await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       }finally{await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});await client.detach();}
-      await page.clock.runFor(1800);
       await expect(page.locator('#result')).toContainText('側方影 1 次命中');
       await expect(page.locator('#return-state')).toHaveText('');
       await expect(page.locator('#end')).toBeVisible();
