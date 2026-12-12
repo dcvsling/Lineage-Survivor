@@ -845,8 +845,27 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await page.addInitScript(()=>{
         const proto=CanvasRenderingContext2D.prototype,transform=proto.setTransform,fill=proto.fillText;
         proto.setTransform=function(...args){
-          if(this.canvas.id==='arena')window.returnFrame={blade:null,player:null};
+          if(this.canvas.id==='arena')window.returnFrame={blade:null,player:null,guide:null,arrow:null};
           return transform.apply(this,args);
+        };
+        const begin=proto.beginPath,move=proto.moveTo,line=proto.lineTo,stroke=proto.stroke;
+        let path=[];
+        proto.beginPath=function(...args){
+          if(this.canvas.id==='arena')path=[];
+          return begin.apply(this,args);
+        };
+        for(const [name,original] of [['moveTo',move],['lineTo',line]]){
+          proto[name]=function(x,y){
+            if(this.canvas.id==='arena'&&this.strokeStyle==='#f5e88b')path.push({x,y});
+            return original.call(this,x,y);
+          };
+        }
+        proto.stroke=function(...args){
+          if(this.canvas.id==='arena'&&this.strokeStyle==='#f5e88b'&&window.returnFrame){
+            if(this.getLineDash().length&&path.length===2)window.returnFrame.guide=path.slice();
+            if(!this.getLineDash().length&&path.length===3)window.returnFrame.arrow=path.slice();
+          }
+          return stroke.apply(this,args);
         };
         proto.fillText=function(ch,x,y,...args){
           const result=fill.call(this,ch,x,y,...args);
@@ -870,6 +889,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#return-state')).toHaveText('返 · 去程 · 去程 0 / 回程 0 次');
       const a=await page.evaluate(()=>window.returnFrame);
       expect(a.blade).not.toBeNull();expect(a.blade.size).toBeGreaterThanOrEqual(25);
+      expect(a.guide).toBeNull();expect(a.arrow).toBeNull();
       await page.clock.runFor(350);
       const b=await page.evaluate(()=>window.returnFrame);
       expect(b.blade.x).toBeGreaterThan(a.blade.x+25);
@@ -888,6 +908,17 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(page.locator('#return-state')).toContainText('回程，追向暮');
       expect(c.player.y).toBeGreaterThan(b.player.y+25);
       expect(c.blade.y).toBeGreaterThan(b.blade.y+1);
+      // The arrow tracks the CURRENT player, even after switching to slash and moving.
+      expect(c.guide).not.toBeNull();expect(c.arrow).not.toBeNull();
+      const [start,tip]=c.guide,[wing1,arrowTip,wing2]=c.arrow;
+      expect(arrowTip).toEqual(tip);
+      const dx=c.player.x-c.blade.x,dy=c.player.y-c.blade.y;
+      const cross=p=>dx*(p.y-c.blade.y)-dy*(p.x-c.blade.x);
+      expect(Math.abs(cross(start))).toBeLessThan(1e-6);
+      expect(Math.abs(cross(tip))).toBeLessThan(1e-6);
+      expect((tip.x-start.x)*dx+(tip.y-start.y)*dy).toBeGreaterThan(0);
+      expect((tip.x-wing1.x)*dx+(tip.y-wing1.y)*dy).toBeGreaterThan(0);
+      expect((tip.x-wing2.x)*dx+(tip.y-wing2.y)*dy).toBeGreaterThan(0);
       const masks=await page.evaluate(()=>{
         const c=document.createElement('canvas');c.width=c.height=48;
         const g=c.getContext('2d');g.font='700 26px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
@@ -900,7 +931,8 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await testInfo.attach('return-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       await page.clock.runFor(1000);
       await expect(page.locator('#return-state')).toHaveText('');
-      expect((await page.evaluate(()=>window.returnFrame)).blade).toBeNull();
+      const caught=await page.evaluate(()=>window.returnFrame);
+      expect(caught.blade).toBeNull();expect(caught.guide).toBeNull();expect(caught.arrow).toBeNull();
       const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
       expect(await stored()).toEqual([primary,backup]);
       await page.getByRole('link',{name:'返回原版營地'}).tap();await expect(page.locator('#save-note')).toContainText('123 金幣');
