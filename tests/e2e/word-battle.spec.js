@@ -1008,3 +1008,73 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     });
   });
 }
+
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('optional firewall pierce comparison '+viewport.width,()=>{
+    test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
+    test('normal camp, equal wait versus real wall, expiry before pierce and isolated saves',async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        const proto=CanvasRenderingContext2D.prototype,transform=proto.setTransform,fill=proto.fillText;
+        proto.setTransform=function(...args){
+          if(this.canvas.id==='arena')window.wallComparisonGlyphs=[];
+          return transform.apply(this,args);
+        };
+        proto.fillText=function(ch,x,y,...args){
+          const result=fill.call(this,ch,x,y,...args);
+          if(this.canvas.id==='arena')window.wallComparisonGlyphs.push(ch);
+          return result;
+        };
+      });
+      await page.clock.install();await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      await page.getByRole('button',{name:'火牆穿擊對照：等待後穿',exact:true}).tap();
+      await page.clock.runFor(2000);
+      await expect(page.locator('#wave')).toContainText('穿倒數');
+      await expect(page.locator('#wall-state')).toHaveText('無牆對照');
+      await expect(page.locator('#controls')).toBeHidden();
+      await expect(page.locator('#end')).toBeHidden();
+      await page.clock.runFor(2400);
+      await expect(page.locator('#end')).toBeVisible();
+      await expect(page.locator('#result')).toHaveText('比較完成：等待後穿 命中 2 名；火牆傷害 0');
+      await expect.poll(()=>page.evaluate(()=>window.wallComparisonGlyphs)).toContain('穿');
+      await testInfo.attach('pierce-control-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.getByRole('button',{name:'返回試煉選擇'}).tap();
+      await page.getByRole('button',{name:'火牆穿擊對照：火牆後穿',exact:true}).tap();
+      await page.clock.runFor(2000);
+      await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
+      const glyphs=await page.evaluate(()=>window.wallComparisonGlyphs);
+      for(const glyph of ['暮','狼','影','火','牆'])expect(glyphs).toContain(glyph);
+      await testInfo.attach('wall-active-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.clock.runFor(1600);
+      await expect(page.locator('#wall-state')).toHaveText('火牆已消失');
+      await expect(page.locator('#wave')).toContainText('穿倒數');
+      await expect(page.locator('#end')).toBeHidden();
+      const after=await page.evaluate(()=>window.wallComparisonGlyphs);
+      for(const glyph of ['火','牆','穿'])expect(after).not.toContain(glyph);
+      await page.clock.runFor(800);
+      await expect(page.locator('#end')).toBeVisible();
+      await expect(page.locator('#result')).toHaveText('比較完成：火牆後穿 命中 3 名；火牆傷害 3');
+      await expect.poll(()=>page.evaluate(()=>window.wallComparisonGlyphs)).toContain('穿');
+      await page.clock.runFor(800);
+      await expect(page.locator('#result')).toHaveText('比較完成：火牆後穿 命中 3 名；火牆傷害 3');
+      await testInfo.attach('wall-pierce-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.getByRole('button',{name:'再次試煉'}).tap();
+      await expect(page.locator('#wave')).toContainText('準備');
+      await page.clock.runFor(4400);
+      await expect(page.locator('#result')).toContainText('火牆後穿 命中 3 名');
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();
+      await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await expect(page.locator('#equipment')).toContainText('武器 ＋2');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  });
+}
