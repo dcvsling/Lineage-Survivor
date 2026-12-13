@@ -45,7 +45,7 @@ function sync(){
   if(cast?.word==='lure')$('last').textContent='最近施放：誘影'+(cast.count?' 引開 1 名':' 未引開');
   if(cast?.word==='return')$('last').textContent='最近施放：返 '+(cast.finished?(cast.caught?'已收回':'已結束'):'已擲出')+'（命中 '+cast.count+' 次）';
   const blade=game.returnBlade;
-  $('return-state').textContent=blade?'返 · '+(blade.phase==='out'?'去程':'回程，追向暮')+' · 去程 '+blade.outHits+' / 回程 '+blade.backHits+' 次':'';
+  $('return-state').textContent=blade?'返 · '+(blade.phase==='out'?'去程':'回程，追向暮（目前位置）')+' · 去程 '+blade.outHits+' / 回程 '+blade.backHits+' 次':'';
   $('lure-state').textContent=game.lure?'誘影 · 引開 1 名 · '+game.lure.remaining.toFixed(1)+' 秒':'';
   const cold=game.enemies.map(e=>game.coldOf(e)).find(Boolean);
   $('cold-state').textContent=cold?(cold.stage==='ice'?'冰 · 減速 65%':'封 · 停止移動')+' · '+cold.remaining.toFixed(1)+' 秒'+(cold.stage==='ice'?(game.canSelect('seal')?' · 可預選封（6）'+(game.sealInRange()?' · 目前在範圍內，施放時判定':' · 目前太遠（封需 95 單位內），施放時判定'):' · 這次來不及封，等下次冰'):''):
@@ -150,11 +150,22 @@ function render(){
     const color=WORDS.return.color,target=blade.phase==='out'?blade.end:game.player;
     ctx.save();ctx.strokeStyle=color;ctx.lineWidth=1.5/scale;
     ctx.beginPath();ctx.arc(blade.x,blade.y,WORDS.return.radius,0,2*Math.PI);ctx.stroke();
-    // A short directional stroke points to the next destination, not a hit area.
+    // Return guide is the current heading, not a predicted trajectory or hit area.
     const dx=target.x-blade.x,dy=target.y-blade.y,d=Math.hypot(dx,dy);
     if(d>1e-9){
-      const ux=dx/d,uy=dy/d,reach=Math.min(d,24/scale);
-      ctx.beginPath();ctx.moveTo(blade.x,blade.y);ctx.lineTo(blade.x+ux*reach,blade.y+uy*reach);ctx.stroke();
+      const ux=dx/d,uy=dy/d;
+      if(blade.phase==='back'){
+        // Keep the guide outside the glyphs; omit it when the blade is about to be caught.
+        if(d*scale>=50){
+          const start=19/scale,tip=d-19/scale;
+          const x=blade.x+ux*tip,y=blade.y+uy*tip;
+          ctx.setLineDash([4/scale,4/scale]);ctx.beginPath();ctx.moveTo(blade.x+ux*start,blade.y+uy*start);ctx.lineTo(x,y);ctx.stroke();
+          ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(x-ux*7/scale-uy*4/scale,y-uy*7/scale+ux*4/scale);ctx.lineTo(x,y);ctx.lineTo(x-ux*7/scale+uy*4/scale,y-uy*7/scale-ux*4/scale);ctx.stroke();
+        }
+      }else{
+        const reach=Math.min(d,24/scale);
+        ctx.beginPath();ctx.moveTo(blade.x,blade.y);ctx.lineTo(blade.x+ux*reach,blade.y+uy*reach);ctx.stroke();
+      }
     }
     ctx.restore();
     glyph('返',blade.x,blade.y,color,scale,26);
