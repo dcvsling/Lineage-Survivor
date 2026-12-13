@@ -538,3 +538,55 @@ test('mirrored 返 trial rewards the actual side, not a fixed down input',()=>{
     assert.equal(5-game.returnTrial.side.hp,Number(mode==='return-trial-upper'?y===-1:y===1));
   }
 });
+
+
+test('optional firewall/pierce comparison uses the same elapsed time and isolates geometry from damage',()=>{
+  for(const dt of [.05,1/60,1/120])for(const mirror of [1,-1]){
+    const run=(withWall,collisionOnly=false)=>{
+      const game=new WordBattle({mode:withWall?'wall-pierce':'wall-pierce-control'});
+      if(mirror<0)for(const e of game.enemies)e.y=220-e.y;
+      const initial=game.enemies.map(e=>[e.x,e.y,e.hp,e.speed]);
+      assert.equal(game.select('slash'),false);
+      // This test-only control keeps the real collision and lifetime, undoing only wall HP loss.
+      if(collisionOnly){
+        const updateWall=game.updateWall;
+        game.updateWall=function(dt){
+          const hp=this.enemies.map(e=>e.hp);
+          updateWall.call(this,dt);
+          assert.equal(this.enemies.length,hp.length);
+          this.enemies.forEach((e,i)=>e.hp=hp[i]);
+        };
+      }
+      while(game.ready>1e-9)game.update(dt,{x:1,y:1});
+      assert.deepEqual(game.enemies.map(e=>[e.x,e.y,e.hp,e.speed]),initial);
+      assert.equal(Boolean(game.wall),withWall);
+      assert.equal(game.combat.word,'pierce');
+      assert.equal(game.combat.cooldown,2.6);
+      for(let i=0;i<Math.ceil(4/dt)&&game.status==='playing';i++)game.update(dt,{x:1,y:1});
+      assert.equal(game.status,'victory');
+      assert.equal(game.lastCast.word,'pierce');
+      assert.equal(game.lastCast.count,withWall?3:2);
+      assert.equal(game.wallTrial.hits,game.lastCast.count);
+      assert.equal(game.enemies.length,3);
+      assert.deepEqual([game.player.x,game.player.y,game.player.hp],[105,110,6]);
+      assert.equal(game.wall,undefined);
+      assert.ok(game.wallTrial.pierceAt>=2.6-1e-9&&game.wallTrial.pierceAt<=2.6+dt+1e-9);
+      if(withWall){
+        assert.ok(Math.abs(game.wallTrial.wallExpiredAt-2)<1e-9);
+        assert.ok(game.wallTrial.pierceAt-game.wallTrial.wallExpiredAt>=.6-1e-9);
+      }else assert.equal(game.wallTrial.wallExpiredAt,null);
+      assert.equal(game.wallTrial.wallDamage,withWall&&!collisionOnly?3:0);
+      const time=game.time, hp=game.enemies.map(e=>e.hp);
+      game.update(dt,{x:1,y:0});
+      assert.equal(game.time,time);assert.deepEqual(game.enemies.map(e=>e.hp),hp);
+      return {initial,time,positions:game.enemies.map(e=>[e.x,e.y])};
+    };
+    const control=run(false),wall=run(true),collision=run(true,true);
+    assert.deepEqual(control.initial,wall.initial);
+    assert.equal(control.time,wall.time);
+    assert.deepEqual(collision.positions,wall.positions);
+    assert.notDeepEqual(control.positions,wall.positions);
+  }
+  for(const mode of ['classic','escape','return-trial','return-trial-upper'])
+    assert.equal(new WordBattle({mode}).wallTrial,null);
+});

@@ -91,6 +91,7 @@ export class WordBattle {
     this.mode=mode;
     this.escape=mode==='escape'?ESCAPE:null;
     this.returnTrial=null;
+    this.wallTrial=null;
     if(this.escape){
       this.ready=this.escape.ready;
       this.player.x=85;this.player.hp=this.player.maxHp=1;
@@ -105,6 +106,14 @@ export class WordBattle {
       this.spawn(90,0,'wolf',5,0);
       this.spawn(60,mode==='return-trial-upper'?-28:28,'shade',5,0);
       this.returnTrial={side:this.enemies[2],shot:null};
+    }else if(mode==='wall-pierce'||mode==='wall-pierce-control'){
+      // Same moving targets and elapsed time; only the initial wall differs.
+      this.ready=1.5;
+      this.wallTrial={withWall:mode==='wall-pierce',hits:null,wallDamage:0,wallExpiredAt:null,pierceAt:null};
+      Object.assign(this.combat,{word:this.wallTrial.withWall?'firewall':'pierce',focus:'firewall',cooldown:0});
+      this.spawn(81,-6,'wolf',12,26);
+      this.spawn(67,18,'shade',12,10);
+      this.spawn(89,13,'wolf',12,27);
     }else this.spawnWave();
   }
   spawn(dx,dy,type,hp,speed){
@@ -146,6 +155,7 @@ export class WordBattle {
   }
   canSelect(word){
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
+    if(this.wallTrial)return false; // single controlled comparison, no extra casts
     if(this.returnTrial)return word==='return';
     if(this.escape&&!['slash','ice','seal'].includes(word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
@@ -336,9 +346,15 @@ export class WordBattle {
       this.ready=Math.max(0,this.ready-dt);
       // Launch before accepting movement, so a held direction cannot change the initial aim.
       if(this.returnTrial&&this.ready<=1e-9){this.cast();this.returnTrial.shot=this.returnBlade;}
+      if(this.wallTrial&&this.ready<=1e-9){
+        if(this.wallTrial.withWall)this.cast();
+        else this.combat.cooldown=WORDS.firewall.cooldown; // equal wait, no wall
+        this.combat.word='pierce'; // normal shared cooldown, no simultaneous casts
+      }
       return;
     }
     this.time+=dt;
+    if(this.wallTrial)input={x:0,y:0}; // fixed origin isolates the wall's effect
     const p=this.player,n=Math.max(1,Math.hypot(input.x,input.y));
     p.x=clamp(p.x+input.x/n*p.speed*dt,12,ARENA.width-12);
     p.y=clamp(p.y+input.y/n*p.speed*dt,12,ARENA.height-12);
@@ -353,19 +369,28 @@ export class WordBattle {
         if(dt>diverted)this.moveEnemyToward(e,p,dt-diverted,p.radius+e.radius);
       }else this.moveEnemyToward(e,p,pursuit,p.radius+e.radius);
       e.hit=Math.max(0,e.hit-dt);
-      if(!this.returnTrial&&distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
+      if(!this.returnTrial&&!this.wallTrial&&distance(p,e)<=p.radius+e.radius+.01&&!this.invulnerable){
         p.hp--;this.invulnerable=.9;
         if(p.hp<=0){this.status='dead';return;}
       }
     }
     if(lure){lure.remaining-=dt;if(lure.remaining<=1e-9)this.world.removeComponent(this.playerId,'wordLure');}
+    const hadWall=Boolean(this.wall);
     this.updateWall(dt);
+    if(this.wallTrial&&hadWall&&!this.wall)this.wallTrial.wallExpiredAt=this.time;
     this.updateBurns(dt);
     this.updateReturn(dt);
     // One throw only: compare hits, not survival or DPS. Freeze the outcome on catch.
     if(this.returnTrial){if(this.returnTrial.shot&&!this.returnBlade)this.status='victory';return;}
     this.combat.cooldown-=dt;
-    if(this.combat.cooldown<=0)this.cast();
+    if(this.combat.cooldown<=0){
+      if(this.wallTrial)this.wallTrial.wallDamage=this.enemies.reduce((sum,e)=>sum+e.maxHp-e.hp,0);
+      this.cast();
+      if(this.wallTrial){
+        Object.assign(this.wallTrial,{hits:this.lastCast.count,pierceAt:this.time});
+        this.status='victory';return;
+      }
+    }
     // The optional escape fixture ends on reaching the exit, not killing a wave.
     if(this.escape){
       if(distance(p,this.escape)<=this.escape.radius)this.status='victory';

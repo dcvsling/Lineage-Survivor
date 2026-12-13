@@ -1,4 +1,4 @@
-import {WordBattle,WORDS,ARENA} from './model.js?v=1f17f0c953b081ef';
+import {WordBattle,WORDS,ARENA} from './model.js?v=67962a2c38672225';
 const $=id=>document.getElementById(id);
 const canvas=$('arena'),ctx=canvas.getContext('2d');
 const keys=new Set(),pointers=new Map();
@@ -13,6 +13,8 @@ $('start').onclick=()=>begin();
 $('start-escape').onclick=()=>begin('escape');
 $('start-return-trial').onclick=()=>begin('return-trial');
 $('start-return-trial-upper').onclick=()=>begin('return-trial-upper');
+$('start-wall-control').onclick=()=>begin('wall-pierce-control');
+$('start-wall-pierce').onclick=()=>begin('wall-pierce');
 $('retry').onclick=()=>begin(game?.mode||'classic');
 $('back-to-intro').onclick=()=>{game=null;keys.clear();pointers.clear();$('battle').hidden=true;$('intro').hidden=false;};
 for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
@@ -32,11 +34,14 @@ window.addEventListener('blur',()=>{keys.clear();pointers.clear();});
 document.addEventListener('visibilitychange',()=>{keys.clear();pointers.clear();last=performance.now();});
 function sync(){
   if(!game)return;
-  $('wave').textContent=game.returnTrial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'返刃路徑對照'):
+  const trial=game.wallTrial;
+  $('controls').hidden=Boolean(trial);
+  $('wave').textContent=trial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':trial.hits!==null?'火牆穿擊對照完成':'穿倒數 '+Math.max(0,game.combat.cooldown).toFixed(1)+' 秒'):
+    game.returnTrial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'返刃路徑對照'):
     game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
   $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
-  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=game.returnTrial?'側方影：'+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中':game.escape?'目標：離':'擊倒 '+game.kills;
-  $('classic-help').hidden=Boolean(game.escape||game.returnTrial);$('escape-help').hidden=!game.escape;$('return-trial-help').hidden=!game.returnTrial;
+  $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=trial?(trial.withWall?'有牆組':'無牆組'):game.returnTrial?'側方影：'+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中':game.escape?'目標：離':'擊倒 '+game.kills;
+  $('classic-help').hidden=Boolean(game.escape||game.returnTrial||trial);$('wall-trial-help').hidden=!trial;$('escape-help').hidden=!game.escape;$('return-trial-help').hidden=!game.returnTrial;
   if(game.returnTrial)$('return-trial-help').textContent=game.mode==='return-trial-upper'?'上側鏡像：影在上方。可先沿用向下走位，再重試從倒數時按住「↑」直到比較完成。比較側方影命中次數，並非勝負。':'倒數後自動擲出一枚返刃。第一次站定。第二次從倒數時就按住「↓」直到比較完成。觀察側方「影」的命中次數；兩種操作都可完成。';
   const cast=game.lastCast;
   $('last').textContent=cast?'最近施放：'+WORDS[cast.word].glyph+(cast.placed?' 已築起':cast.count?(cast.word==='burn'?' 附著 ':' 命中 ')+cast.count+' 名':cast.word==='burn'?' 未附著':' 未命中'):'移動避開敵人';
@@ -53,10 +58,18 @@ function sync(){
   const burns=game.enemies.map(e=>game.burnOf(e)).filter(Boolean);
   $('burn-state').textContent=burns.length?'燃燒 '+burns.length+' 名 · 剩餘 '+burns.reduce((sum,b)=>sum+b.remainingTicks,0)+' 跳':'';
   $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':'';
+  if(trial){
+    $('last').textContent=trial.hits!==null?'最近施放：穿 命中 '+trial.hits+' 名':
+      game.ready>1e-9?'暮固定位置，三名敵人同一起點':trial.withWall?'先築牆，等共用冷卻再穿':'不築牆，等待相同時間再穿';
+    $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':
+      trial.withWall&&trial.wallExpiredAt!==null?'火牆已消失':trial.withWall?'':'無牆對照';
+  }
   const word=WORDS[game.combat.word];
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵',return:'去回程各命中一次'}[game.combat.word]);
+  if(trial&&trial.hits===null)$('active').textContent=game.ready>1e-9?'即將開始': '下一招：穿（共用冷卻）';
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
-  $('result').textContent=game.returnTrial?('比較完成：去程 '+(game.returnTrial.shot?.outHits||0)+' 次／回程 '+(game.returnTrial.shot?.backHits||0)+' 次；側方影 '+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中'):
+  $('result').textContent=trial?('比較完成：'+(trial.withWall?'火牆後穿':'等待後穿')+' 命中 '+trial.hits+' 名；火牆傷害 '+trial.wallDamage):
+    game.returnTrial?('比較完成：去程 '+(game.returnTrial.shot?.outHits||0)+' 次／回程 '+(game.returnTrial.shot?.backHits||0)+' 次；側方影 '+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中'):
     game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
     button.disabled=!game.canSelect(button.dataset.word);
@@ -204,7 +217,7 @@ function render(){
     if(cold)glyph(WORDS[cold.stage].glyph,e.x+(burn?19/scale:0),e.y-26/scale,WORDS[cold.stage].color,scale,26);
   }
   for(const e of game.enemies){
-    if(!game.returnTrial&&Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
+    if(!game.returnTrial&&!game.wallTrial&&Math.hypot(e.x-game.player.x,e.y-game.player.y)<34){
       ctx.strokeStyle='#ffa166';ctx.lineWidth=2/scale;ctx.beginPath();ctx.arc(e.x,e.y,17/scale,0,2*Math.PI);ctx.stroke();
     }
   }
