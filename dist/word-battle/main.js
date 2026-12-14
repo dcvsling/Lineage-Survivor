@@ -73,7 +73,7 @@ function sync(){
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵',return:'去回程各命中一次'}[game.combat.word]);
   if(trial&&trial.hits===null)$('active').textContent=game.ready>1e-9?'即將開始':trial.manual&&!trial.queued?'尚未預選穿（冷卻後仍可等待）':'下一招：穿（共用冷卻）';
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
-  $('result').textContent=trial?('比較完成：'+(trial.withWall?'火牆後穿':'等待後穿')+' 命中 '+trial.hits+' 名；火牆傷害 '+trial.wallDamage+(trial.manual?'；施放於 '+trial.pierceAt.toFixed(2)+' 秒':'')):
+  $('result').textContent=trial?('比較完成：'+(trial.withWall?'火牆後穿':'等待後穿')+' 命中 '+trial.hits+' 名；火牆傷害 '+trial.wallDamage+(trial.manual&&trial.pierceAt!==null?'；施放於 '+trial.pierceAt.toFixed(2)+' 秒':'')):
     game.returnTrial?('比較完成：去程 '+(game.returnTrial.shot?.outHits||0)+' 次／回程 '+(game.returnTrial.shot?.backHits||0)+' 次；側方影 '+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中'):
     game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
