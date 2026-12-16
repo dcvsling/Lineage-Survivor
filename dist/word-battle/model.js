@@ -81,7 +81,7 @@ export function wallSlide(wall,enemy,dx,dy){
 }
 
 export class WordBattle {
-  constructor({mode='classic'}={}){
+  constructor({mode='classic',manualWall=false}={}){
     this.world=new ComponentWorld();
     const {id,player}=createPlayerEntity(this.world,{x:105,y:110,radius:8,hp:6,maxHp:6,speed:75,facing:0});
     this.playerId=id;this.player=player;
@@ -109,7 +109,7 @@ export class WordBattle {
     }else if(mode==='wall-pierce'||mode==='wall-pierce-control'){
       // Same moving targets and elapsed time; only the initial wall differs.
       this.ready=1.5;
-      this.wallTrial={withWall:mode==='wall-pierce',hits:null,wallDamage:0,wallExpiredAt:null,pierceAt:null};
+      this.wallTrial={withWall:mode==='wall-pierce',hits:null,wallDamage:0,wallExpiredAt:null,pierceAt:null,manual:manualWall,queued:!manualWall};
       Object.assign(this.combat,{word:this.wallTrial.withWall?'firewall':'pierce',focus:'firewall',cooldown:0});
       this.spawn(81,-6,'wolf',12,26);
       this.spawn(67,18,'shade',12,10);
@@ -155,7 +155,7 @@ export class WordBattle {
   }
   canSelect(word){
     if(this.status!=='playing'||!Object.hasOwn(WORDS,word))return false;
-    if(this.wallTrial)return false; // single controlled comparison, no extra casts
+    if(this.wallTrial)return this.wallTrial.manual&&!this.wallTrial.queued&&this.ready<=1e-9&&word==='pierce';
     if(this.returnTrial)return word==='return';
     if(this.escape&&!['slash','ice','seal'].includes(word))return false;
     if(word==='firewall')return this.combat.focus==='firewall';
@@ -173,6 +173,7 @@ export class WordBattle {
   }
   select(word){
     if(!this.canSelect(word))return false;
+    if(this.wallTrial)this.wallTrial.queued=true;
     this.combat.word=word;return true; // switching does not bypass cadence
   }
   cast(){
@@ -383,6 +384,8 @@ export class WordBattle {
     // One throw only: compare hits, not survival or DPS. Freeze the outcome on catch.
     if(this.returnTrial){if(this.returnTrial.shot&&!this.returnBlade)this.status='victory';return;}
     this.combat.cooldown-=dt;
+    // In the optional manual comparison, keep simulating pursuit until the player queues 穿.
+    if(this.wallTrial?.manual&&!this.wallTrial.queued){this.combat.cooldown=Math.max(0,this.combat.cooldown);return;}
     if(this.combat.cooldown<=0){
       if(this.wallTrial)this.wallTrial.wallDamage=this.enemies.reduce((sum,e)=>sum+e.maxHp-e.hp,0);
       this.cast();

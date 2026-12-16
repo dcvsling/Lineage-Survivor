@@ -590,3 +590,29 @@ test('optional firewall/pierce comparison uses the same elapsed time and isolate
   for(const mode of ['classic','escape','return-trial','return-trial-upper'])
     assert.equal(new WordBattle({mode}).wallTrial,null);
 });
+
+test('optional manual wall comparison queues pierce without bypassing cooldown or freezing pursuit',()=>{
+  for(const dt of [.05,1/60,1/120])for(const mode of ['wall-pierce','wall-pierce-control']){
+    const run=delay=>{
+      const g=new WordBattle({mode,manualWall:true});
+      assert.equal(g.select('pierce'),false);
+      while(g.ready>1e-9)g.update(dt);
+      assert.equal(g.select('slash'),false);
+      while(g.time<delay-1e-9)g.update(dt);
+      assert.equal(g.status,'playing');
+      assert.equal(g.wallTrial.hits,null);
+      if(delay>=5)assert.equal(g.combat.cooldown,0);
+      assert.equal(g.select('pierce'),true);
+      assert.equal(g.select('pierce'),false);
+      for(let i=0;i<Math.ceil(4/dt)&&g.status==='playing';i++)g.update(dt);
+      assert.equal(g.status,'victory');
+      assert.equal(g.lastCast.word,'pierce');
+      assert.ok(g.wallTrial.pierceAt>=Math.max(2.6,delay)-1e-9);
+      assert.equal(g.wall,undefined);
+      assert.deepEqual([g.player.x,g.player.y,g.player.hp],[105,110,6]);
+      return g.wallTrial.hits;
+    };
+    assert.equal(run(.2),mode==='wall-pierce'?3:2);
+    assert.equal(run(5),3);
+  }
+});

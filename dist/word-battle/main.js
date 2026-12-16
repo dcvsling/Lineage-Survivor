@@ -1,21 +1,22 @@
-import {WordBattle,WORDS,ARENA} from './model.js?v=67962a2c38672225';
+import {WordBattle,WORDS,ARENA} from './model.js?v=5d7e9253bec06a04';
 const $=id=>document.getElementById(id);
 const canvas=$('arena'),ctx=canvas.getContext('2d');
 const keys=new Set(),pointers=new Map();
 let game=null,last=performance.now();
 const directions={left:['a','arrowleft'],right:['d','arrowright'],up:['w','arrowup'],down:['s','arrowdown']};
 const pressed=dir=>directions[dir].some(key=>keys.has(key))||[...pointers.values()].includes(dir);
-function begin(mode='classic'){
-  game=new WordBattle({mode});keys.clear();pointers.clear();last=performance.now();
+function begin(mode='classic',manualWall=false){
+  game=new WordBattle({mode,manualWall});keys.clear();pointers.clear();last=performance.now();
   $('intro').hidden=true;$('battle').hidden=false;sync();
 }
 $('start').onclick=()=>begin();
 $('start-escape').onclick=()=>begin('escape');
 $('start-return-trial').onclick=()=>begin('return-trial');
 $('start-return-trial-upper').onclick=()=>begin('return-trial-upper');
-$('start-wall-control').onclick=()=>begin('wall-pierce-control');
-$('start-wall-pierce').onclick=()=>begin('wall-pierce');
-$('retry').onclick=()=>begin(game?.mode||'classic');
+$('start-wall-control').onclick=()=>begin('wall-pierce-control',$('manual-wall').checked);
+$('start-wall-pierce').onclick=()=>begin('wall-pierce',$('manual-wall').checked);
+$('retry').onclick=()=>begin(game?.mode||'classic',Boolean(game?.wallTrial?.manual));
+$('queue-pierce').onclick=()=>{game?.select('pierce');sync();};
 $('back-to-intro').onclick=()=>{game=null;keys.clear();pointers.clear();$('battle').hidden=true;$('intro').hidden=false;};
 for(const button of document.querySelectorAll('[data-focus]'))button.onclick=()=>{game?.choose(button.dataset.focus);sync();};
 for(const button of document.querySelectorAll('[data-word]'))button.onclick=()=>{game?.select(button.dataset.word);sync();};
@@ -36,7 +37,11 @@ function sync(){
   if(!game)return;
   const trial=game.wallTrial;
   $('controls').hidden=Boolean(trial);
-  $('wave').textContent=trial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':trial.hits!==null?'火牆穿擊對照完成':'穿倒數 '+Math.max(0,game.combat.cooldown).toFixed(1)+' 秒'):
+  $('manual-wall-controls').hidden=!(trial?.manual&&trial.hits===null);
+  $('queue-pierce').disabled=!game.canSelect('pierce');
+  $('queue-pierce').textContent=trial?.queued?'已預選穿':'預選／施放穿（2）';
+  $('manual-wall-time').textContent='經過 '+game.time.toFixed(1)+' 秒';
+  $('wave').textContent=trial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':trial.hits!==null?'火牆穿擊對照完成':trial.manual&&!trial.queued&&game.combat.cooldown<=0?'可施放穿：等待選招':'穿倒數 '+Math.max(0,game.combat.cooldown).toFixed(1)+' 秒'):
     game.returnTrial?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'返刃路徑對照'):
     game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
   $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
@@ -66,9 +71,9 @@ function sync(){
   }
   const word=WORDS[game.combat.word];
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵',return:'去回程各命中一次'}[game.combat.word]);
-  if(trial&&trial.hits===null)$('active').textContent=game.ready>1e-9?'即將開始': '下一招：穿（共用冷卻）';
+  if(trial&&trial.hits===null)$('active').textContent=game.ready>1e-9?'即將開始':trial.manual&&!trial.queued?'尚未預選穿（冷卻後仍可等待）':'下一招：穿（共用冷卻）';
   $('choice').hidden=game.status!=='upgrade';$('end').hidden=!['victory','dead'].includes(game.status);
-  $('result').textContent=trial?('比較完成：'+(trial.withWall?'火牆後穿':'等待後穿')+' 命中 '+trial.hits+' 名；火牆傷害 '+trial.wallDamage):
+  $('result').textContent=trial?('比較完成：'+(trial.withWall?'火牆後穿':'等待後穿')+' 命中 '+trial.hits+' 名；火牆傷害 '+trial.wallDamage+(trial.manual&&trial.pierceAt!==null?'；施放於 '+trial.pierceAt.toFixed(2)+' 秒':'')):
     game.returnTrial?('比較完成：去程 '+(game.returnTrial.shot?.outHits||0)+' 次／回程 '+(game.returnTrial.shot?.backHits||0)+' 次；側方影 '+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中'):
     game.escape?(game.status==='victory'?'冰封走位試煉完成':'逃脫失敗：遭追上或逾時'):(game.status==='victory'?'暮林試煉完成':'暮林吞沒了你');
   for(const button of document.querySelectorAll('[data-word]')){
