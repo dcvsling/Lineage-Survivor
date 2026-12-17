@@ -616,3 +616,51 @@ test('optional manual wall comparison queues pierce without bypassing cooldown o
     assert.equal(run(5),3);
   }
 });
+
+test('classic wall focus: direct pierce clears wave two sooner, while wall plus the same diagonal movement can protect health in wave three',()=>{
+  for(const dt of [.05,1/60,1/120]){
+    const start=()=>{
+      const game=new WordBattle();
+      for(let i=0;i<Math.ceil(2/dt)&&game.status==='playing';i++)game.update(dt);
+      assert.equal(game.status,'upgrade');
+      assert.equal(game.choose('firewall'),true);
+      return game;
+    };
+    const waveTwo=withWall=>{
+      const game=start();
+      if(!withWall)assert.equal(game.select('pierce'),true);
+      let queued=!withWall,elapsed=0;
+      while(game.wave===2&&game.status==='playing'&&elapsed<15){
+        if(!queued&&game.wall){assert.equal(game.select('pierce'),true);queued=true;}
+        game.update(dt);elapsed+=dt;
+      }
+      assert.equal(game.wave,3);assert.equal(game.player.hp,6);
+      return {game,elapsed};
+    };
+    assert.ok(waveTwo(false).elapsed<waveTwo(true).elapsed);
+    const third=(withWall,duration)=>{
+      const {game}=waveTwo(false);
+      assert.equal(game.select(withWall?'firewall':'pierce'),true);
+      let elapsed=0,wallAt=null,queued=!withWall;
+      while(game.status==='playing'&&elapsed<25){
+        if(!queued&&wallAt!==null&&elapsed-wallAt>=.15-1e-9){
+          assert.equal(game.select('pierce'),true);queued=true;
+        }
+        game.update(dt,elapsed<duration-1e-9?{x:-1,y:1}:{x:0,y:0});elapsed+=dt;
+        if(game.wall&&wallAt===null)wallAt=elapsed;
+      }
+      if(withWall)assert.ok(queued);
+      return game;
+    };
+    // A small variation in release time still preserves the directional advantage.
+    for(const duration of [1.4,1.5,1.6]){
+      const direct=third(false,duration),wall=third(true,duration);
+      assert.equal(wall.status,'victory');
+      assert.ok(wall.player.hp>direct.player.hp);
+      if(duration===1.5){
+        assert.equal(direct.status,'victory');
+        assert.deepEqual([direct.player.hp,wall.player.hp],[1,5]);
+      }
+    }
+  }
+});

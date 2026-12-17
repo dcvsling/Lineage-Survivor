@@ -336,6 +336,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
     await page.getByRole('button',{name:'進入字戰'}).click();
     await expect(page.locator('[data-word=firewall]')).toBeDisabled();
+    await expect(page.locator('#shared-cooldown')).toBeHidden();
     await page.clock.runFor(800);
     await page.locator('[data-focus=firewall]').click();
     await expect(page.locator('[data-word=firewall]')).toHaveAttribute('aria-pressed','true');
@@ -360,12 +361,20 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await page.clock.runFor(70);
     expect(await page.evaluate(()=>window.wolfX)).toBeCloseTo(x,3);
     await testInfo.attach('firewall-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+    const cooldown=page.locator('#shared-cooldown');
+    await expect(cooldown).toHaveText(/^共用冷卻 [12]\.\d 秒$/);
+    const beforeSwitch=await cooldown.textContent();
     await page.locator('[data-word=slash]').click();
+    await expect(cooldown).toHaveText(beforeSwitch); // paused clock; selection must not reset the timer
     await expect(page.locator('#wall-state')).toContainText('火牆剩餘');
     await page.clock.runFor(600);
     await expect(page.locator('#kills')).toHaveText('擊倒 3');
     await page.clock.runFor(1300);
     await expect(page.locator('#wall-state')).toHaveText('');
+    await expect(cooldown).toHaveText(/^共用冷卻 0\.[1-9] 秒$/);
+    await expect(page.locator('#last')).toHaveText('最近施放：火牆 已築起');
+    await page.clock.runFor(800);
+    await expect(page.locator('#last')).toContainText('最近施放：斬');
     const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
     expect(await stored()).toEqual([primary,backup]);
     await page.getByRole('link',{name:'返回原版營地'}).click();
