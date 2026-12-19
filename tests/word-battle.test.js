@@ -743,3 +743,49 @@ test('damage-free firewall buys time to reach a movement marker only when it sep
     assert.deepEqual(blocked,free);
   }
 });
+
+test('burn focus: clearing an off-axis nearest target opens pierce, but aligned weak targets favor immediate pierce',()=>{
+  function fixture(aligned,word){
+    const game=new WordBattle();
+    for(const e of game.enemies)game.world.destroyEntity(e.ecsEntityId);
+    game.enemies=[];
+    game.wave=3;
+    Object.assign(game.combat,{focus:'burn',word,cooldown:0});
+    // Stationary, out of contact range: isolate auto-aim and shared cooldown.
+    game.spawn(36,aligned?0:-25,'wolf',aligned?1:6,0);
+    game.spawn(59,0,'shade',1,0);
+    game.spawn(85,0,'wolf',1,0);
+    return game;
+  }
+  for(const hz of [20,60,120]){
+    const dt=1/hz;
+    for(const aligned of [false,true]){
+      const game=fixture(aligned,'burn'),direct=fixture(aligned,'pierce');
+      const [a,b,c]=game.enemies;
+      game.update(dt);direct.update(dt);
+      assert.deepEqual(game.lastCast,{word:'burn',count:1});
+      assert.deepEqual(direct.lastCast,{word:'pierce',count:aligned?3:1});
+      assert.equal(game.burnOf(a).remainingTicks,3);
+      const castAt=game.time,cooldown=game.combat.cooldown;
+      assert.equal(game.select('pierce'),true);
+      assert.equal(game.combat.cooldown,cooldown);
+      let deathAt=null;
+      for(let step=0;step<Math.ceil(1.6/dt)&&game.status==='playing';step++){
+        game.update(dt);direct.update(dt);
+        if(a.hp===0&&deathAt===null)deathAt=game.time-castAt;
+        if(game.lastCast.word==='burn'){
+          assert.equal(b.hp,1);assert.equal(c.hp,1);
+        }
+      }
+      assert.ok(Math.abs(deathAt-(aligned?.4:1.2))<=dt+1e-8);
+      assert.ok(game.time-castAt>=1.45-1e-8&&game.time-castAt<=1.45+dt+1e-8);
+      assert.deepEqual(game.lastCast,{word:'pierce',count:2});
+      assert.equal(game.status,'victory');
+      assert.equal(game.player.hp,6);
+      assert.equal(game.burnOf(a),undefined);
+      assert.equal(direct.status,aligned?'victory':'playing');
+      if(!aligned)assert.equal(direct.enemies.length,3);
+      else assert.ok(direct.time<game.time);
+    }
+  }
+});
