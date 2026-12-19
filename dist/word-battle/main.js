@@ -46,7 +46,7 @@ function sync(){
     game.escape?(game.ready>1e-9?'準備 '+game.ready.toFixed(1)+' 秒':'逃脫剩餘 '+Math.max(0,game.escape.duration-game.time).toFixed(1)+' 秒'):'魔潮 '+game.wave+'/3';
   $('hp').textContent='生命 '+game.player.hp+'/'+game.player.maxHp;
   // A skill choice does not reset the shared attack timer. Expose the actual remaining wait.
-  const showCooldown=game.mode==='classic'&&game.combat.focus==='firewall';
+  const showCooldown=game.mode==='classic'&&['firewall','burn'].includes(game.combat.focus);
   $('shared-cooldown').hidden=!showCooldown;
   $('shared-cooldown').textContent=game.status==='playing'?'共用冷卻 '+(Math.ceil(Math.max(0,game.combat.cooldown)*10)/10).toFixed(1)+' 秒':'共用冷卻 —';
   $('remaining').textContent='敵人 '+game.enemies.length;$('kills').textContent=trial?(trial.withWall?'有牆組':'無牆組'):game.returnTrial?'側方影：'+(game.returnTrial.side.maxHp-game.returnTrial.side.hp)+' 次命中':game.escape?'目標：離':'擊倒 '+game.kills;
