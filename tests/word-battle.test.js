@@ -652,7 +652,8 @@ test('classic wall focus: direct pierce clears wave two sooner, while wall plus 
       if(withWall)assert.ok(queued);
       return game;
     };
-    // A small variation in release time still preserves the directional advantage.
+    // A small variation in release time preserves this specific strategy advantage.
+    // This comparison includes wall damage; it does not isolate physical blocking.
     for(const duration of [1.4,1.5,1.6]){
       const direct=third(false,duration),wall=third(true,duration);
       assert.equal(wall.status,'victory');
@@ -662,5 +663,83 @@ test('classic wall focus: direct pierce clears wave two sooner, while wall plus 
         assert.deepEqual([direct.player.hp,wall.player.hp],[1,5]);
       }
     }
+  }
+});
+
+
+test('damage-free firewall buys time to reach a movement marker only when it separates the pursuer',()=>{
+  function run(dt,dx,blocking){
+    const game=new WordBattle();
+    for(const e of game.enemies)game.world.destroyEntity(e.ecsEntityId);
+    game.enemies=[];
+    game.spawn(dx,0,'wolf',9,110);
+    const enemy=game.enemies[0];
+    Object.assign(game.combat,{focus:'firewall',word:'firewall',cooldown:0});
+    game.cast();
+    const cast=game.lastCast;
+    assert.equal(cast.word,'firewall');
+    assert.deepEqual([game.wall.x,game.wall.y,game.wall.remaining,game.combat.cooldown],[137,110,2,2.6]);
+
+    // Both groups retain the actual wall lifetime/tick schedule. Restore HP
+    // and hit feedback after each wall update; 9 HP makes a tick nonlethal.
+    const updateWall=game.updateWall;
+    game.updateWall=function(step){
+      const {hp,hit}=enemy;
+      updateWall.call(this,step);
+      assert.ok(enemy.hp>0);
+      enemy.hp=hp;enemy.hit=hit;
+    };
+    if(!blocking){
+      // Only movement ignores the wall in this control. The real movement
+      // implementation, contact damage, cooldown and wall ticks are shared.
+      const move=game.moveEnemyToward;
+      game.moveEnemyToward=function(...args){
+        Object.defineProperty(this,'wall',{configurable:true,value:undefined});
+        try{move.apply(this,args);}finally{delete this.wall;}
+      };
+    }
+
+    const markerStep=Math.round(.6/dt);
+    let firstHit=null,markerHp=null,expiry=null;
+    for(let step=1;step<=Math.round(2.4/dt);step++){
+      const hadWall=Boolean(game.wall);
+      game.update(dt,{x:0,y:step<=markerStep?1:0});
+      if(game.player.hp<6&&firstHit===null)firstHit=step;
+      if(hadWall&&!game.wall)expiry=step;
+      if(step===markerStep){
+        markerHp=game.player.hp;
+        assert.ok(Math.abs(game.player.y-155)<1e-8);
+      }
+      assert.equal(enemy.hp,9);
+      assert.equal(game.enemies.length,1);
+      assert.equal(game.kills,0);
+      assert.equal(game.lastCast,cast,'no second cast during the measurement');
+      assert.ok(Math.abs(game.combat.cooldown-(2.6-step*dt))<1e-8);
+      assert.equal(game.status,'playing');
+    }
+    assert.equal(expiry,Math.round(2/dt));
+    assert.equal(game.player.x,105);
+    assert.ok(Math.abs(game.player.y-155)<1e-8);
+    return {firstHit,markerHp,expiry};
+  }
+  for(const dt of [.05,1/60,1/120]){
+    for(const dx of [54,55,56]){
+      const blocked=run(dt,dx,true),free=run(dt,dx,false);
+      assert.equal(blocked.markerHp,6);
+      assert.equal(free.markerHp,5);
+      assert.notEqual(blocked.firstHit,null,'the marker is not a permanently safe zone');
+      assert.notEqual(free.firstHit,null);
+      assert.ok(free.firstHit*dt<.6);
+      assert.ok(blocked.firstHit*dt>.6);
+      assert.equal(blocked.expiry,free.expiry);
+      if(dx===55&&dt===1/60){
+        assert.ok(Math.abs(free.firstHit*dt-.50)<=dt+1e-9);
+        assert.ok(Math.abs(blocked.firstHit*dt-2.15)<=dt+1e-9);
+      }
+    }
+    // Negative control: enemy starts on the player's side of the wall.
+    const blocked=run(dt,20,true),free=run(dt,20,false);
+    assert.equal(blocked.markerHp,5);
+    assert.deepEqual(blocked,free);
   }
 });
