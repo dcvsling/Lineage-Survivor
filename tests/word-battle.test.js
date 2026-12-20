@@ -789,3 +789,39 @@ test('burn focus: clearing an off-axis nearest target opens pierce, but aligned 
     }
   }
 });
+
+test('burn focus: cross target HP with alignment before comparing full clear times',()=>{
+  function run(dt,dy,firstHp,useBurn){
+    const game=new WordBattle();
+    for(const e of game.enemies)game.world.destroyEntity(e.ecsEntityId);
+    game.enemies=[];
+    game.wave=3;
+    Object.assign(game.combat,{focus:'burn',word:useBurn?'burn':'pierce',cooldown:0});
+    // Same stationary, harmless fixture; independently vary only A's HP and y.
+    game.spawn(36,dy,'wolf',firstHp,0);
+    game.spawn(59,0,'shade',1,0);
+    game.spawn(85,0,'wolf',1,0);
+    game.update(dt);
+    assert.deepEqual(game.lastCast,{word:useBurn?'burn':'pierce',count:useBurn||dy!==0?1:3});
+    if(useBurn){
+      const remaining=game.combat.cooldown;
+      assert.equal(game.select('pierce'),true);
+      assert.equal(game.combat.cooldown,remaining);
+    }
+    // Compare full clear, not just the first cast or the combo's shorter window.
+    for(let i=0;i<Math.ceil(10/dt)&&game.status==='playing';i++)game.update(dt);
+    assert.equal(game.status,'victory');
+    assert.equal(game.kills,3);
+    assert.equal(game.player.hp,6);
+    return game.time;
+  }
+  for(const hz of [20,60,120])for(const dy of [-25,0])for(const firstHp of [1,6]){
+    const dt=1/hz;
+    const direct=run(dt,dy,firstHp,false),combo=run(dt,dy,firstHp,true);
+    // In this fixture, a one-hit nearest target favors immediate pierce
+    // even off-axis. A six-HP target favors burn first even when aligned.
+    // Neither position alone nor this fixture establishes a universal combo.
+    assert.ok(firstHp===1?direct<combo:combo<direct,
+      `hz=${hz}, dy=${dy}, hp=${firstHp}: direct=${direct}, combo=${combo}`);
+  }
+});
