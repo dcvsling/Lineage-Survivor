@@ -176,9 +176,24 @@ export class WordBattle {
     if(this.wallTrial)this.wallTrial.queued=true;
     this.combat.word=word;return true; // switching does not bypass cadence
   }
+  nearestEnemy(){
+    const p=this.player;
+    return this.enemies.reduce((best,e)=>!best||distance(p,e)<distance(p,best)?e:best,null);
+  }
+  directHits(word,angle){
+    return this.enemies.filter(e=>e.hp>0&&wordHits(word,this.player,angle,e));
+  }
+  damageFor(word){return this.combat.focus===word?2:1;}
+  // Read-only snapshot of the current geometry, not a forecast or a queued target.
+  piercePreview(){
+    const target=this.nearestEnemy();
+    if(!target)return null;
+    const angle=Math.atan2(target.y-this.player.y,target.x-this.player.x);
+    return {type:target.type,hp:target.hp,count:this.directHits('pierce',angle).length,damage:this.damageFor('pierce')};
+  }
   cast(){
     const p=this.player,word=this.combat.word,spec=WORDS[word];
-    const nearest=this.enemies.reduce((best,e)=>!best||distance(p,e)<distance(p,best)?e:best,null);
+    const nearest=this.nearestEnemy();
     if(!nearest)return;
     const angle=Math.atan2(nearest.y-p.y,nearest.x-p.x);
     p.facing=angle;
@@ -241,12 +256,12 @@ export class WordBattle {
     }
     const hits=word==='burn'
       ? (nearest.hp>0&&wordHits(word,p,angle,nearest)&&!this.burnOf(nearest)?[nearest]:[])
-      : this.enemies.filter(e=>e.hp>0&&wordHits(word,p,angle,e));
+      : this.directHits(word,angle);
     this.effect={word,x:p.x,y:p.y,angle,age:0,duration:.48};
     this.lastCast={word,count:hits.length};
     if(hits.length)this.lastHit={...this.lastCast};
     for(const e of hits){
-      const damage=this.combat.focus===word?2:1;
+      const damage=this.damageFor(word);
       if(word==='burn'){
         // Attach to the target, not the currently selected word. No immediate damage or stacking.
         this.world.addComponent(e.ecsEntityId,'wordBurn',{remainingTicks:spec.ticks,untilTick:spec.interval,damage});
