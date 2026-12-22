@@ -1185,3 +1185,39 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     });
   });
 }
+
+for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+  test.describe('optional pierce preview '+viewport.width,()=>{
+    test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
+    test('normal entry previews current target, updates after burn kill, hides on switch and preserves saves',async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.clock.install();await page.goto('/');
+      await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await expect(page).toHaveURL(/word-battle\/$/);
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      const option=page.locator('#show-pierce-preview'),preview=page.locator('#pierce-preview');
+      await expect(option).not.toBeChecked();await option.check();
+      await page.locator('#start').tap();await expect(preview).toBeHidden();
+      await page.clock.runFor(800);await page.locator('[data-focus=burn]').tap();
+      await page.clock.runFor(750);await expect(preview).toBeHidden();
+      await expect(page.locator('#burn-state')).toContainText('剩餘 3 跳');
+      const cooldown=await page.locator('#shared-cooldown').textContent();
+      await page.locator('[data-word=pierce]').tap();
+      await expect(page.locator('#shared-cooldown')).toHaveText(cooldown);
+      await expect(preview).toContainText('此刻瞄準：狼 2 HP；穿每擊 1；此刻可命中 2 名');
+      await page.clock.runFor(450);
+      await expect(page.locator('#remaining')).toHaveText('敵人 2');
+      await expect(preview).toContainText('此刻可命中 1 名');
+      await testInfo.attach('pierce-preview-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.locator('[data-word=slash]').tap();await expect(preview).toBeHidden();
+      const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.getByRole('link',{name:'返回原版營地'}).tap();
+      await expect(page.locator('#save-note')).toContainText('123 金幣');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  });
+}

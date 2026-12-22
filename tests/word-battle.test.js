@@ -825,3 +825,37 @@ test('burn focus: cross target HP with alignment before comparing full clear tim
       `hz=${hz}, dy=${dy}, hp=${firstHp}: direct=${direct}, combo=${combo}`);
   }
 });
+
+test('optional pierce preview shares cast geometry and damage without changing combat',()=>{
+  for(const focus of ['burn','pierce']){
+    const game=new WordBattle();advance(game,.8);assert.equal(game.choose(focus),true);
+    for(const e of game.enemies)game.world.destroyEntity(e.ecsEntityId);
+    game.enemies=[];
+    assert.equal(game.piercePreview(),null);
+    game.spawn(36,-25,'wolf',6,0);
+    game.spawn(59,0,'shade',2,0);
+    game.spawn(85,0,'wolf',2,0);
+    const [a,b,c]=game.enemies;
+    const damage=focus==='pierce'?2:1;
+    const before=JSON.stringify({combat:game.combat,player:game.player,enemies:game.enemies,cast:game.lastCast});
+    assert.deepEqual(game.piercePreview(),{type:'wolf',hp:6,count:1,damage});
+    assert.equal(JSON.stringify({combat:game.combat,player:game.player,enemies:game.enemies,cast:game.lastCast}),before);
+    a.y=game.player.y;
+    assert.equal(game.piercePreview().count,3);
+    a.hp=0;game.removeDead();
+    assert.deepEqual(game.piercePreview(),{type:'shade',hp:2,count:2,damage});
+    assert.equal(game.select('pierce'),true);
+    const preview=game.piercePreview();game.cast();
+    assert.equal(game.lastCast.count,preview.count);
+    assert.equal(b.hp,2-damage);assert.equal(c.hp,2-damage);
+  }
+});
+test('pierce preview preserves nearest tie order and reports an out-of-range miss',()=>{
+  const game=new WordBattle();
+  for(const e of game.enemies)game.world.destroyEntity(e.ecsEntityId);
+  game.enemies=[];
+  game.spawn(40,0,'shade',3,0);game.spawn(0,40,'wolf',2,0);
+  assert.deepEqual(game.piercePreview(),{type:'shade',hp:3,count:1,damage:1});
+  game.enemies[0].x=game.player.x+150;game.enemies[1].x=game.player.x+160;game.enemies[1].y=game.player.y;
+  assert.equal(game.piercePreview().count,0);
+});
