@@ -73,9 +73,9 @@ function sync(){
     $('wall-state').textContent=game.wall?'火牆剩餘 '+game.wall.remaining.toFixed(1)+' 秒':
       trial.withWall&&trial.wallExpiredAt!==null?'火牆已消失':trial.withWall?'':'無牆對照';
   }
-  const preview=game.mode==='classic'&&game.status==='playing'&&game.combat.word==='pierce'&&$('show-pierce-preview').checked?game.piercePreview():null;
+  const preview=game.mode==='classic'&&$('show-pierce-preview').checked&&game.canSelect('pierce')?game.piercePreview():null;
   $('pierce-preview').hidden=!preview;
-  $('pierce-preview').textContent=preview?'此刻瞄準：'+(preview.type==='wolf'?'狼':'影')+' '+preview.hp+' HP；穿每擊 '+preview.damage+'；此刻可命中 '+preview.count+' 名（施放時重算）':'';
+  $('pierce-preview').textContent=preview?'穿預覽：此刻瞄準：'+(preview.type==='wolf'?'狼':'影')+' '+preview.hp+' HP；穿每擊 '+preview.damage+'；此刻可命中 '+preview.count+' 名（施放時重算）':'';
   const word=WORDS[game.combat.word];
   $('active').textContent='目前：'+word.glyph+' · '+({slash:'近身扇面',pierce:'直線貫穿',burn:'單體持續傷害',firewall:'阻隔與接觸傷害',ice:'單體減速',seal:'束縛已冰敵人',lure:'引開一名追兵',return:'去回程各命中一次'}[game.combat.word]);
   if(trial&&trial.hits===null)$('active').textContent=game.ready>1e-9?'即將開始':trial.manual&&!trial.queued?'尚未預選穿（冷卻後仍可等待）':'下一招：穿（共用冷卻）';
