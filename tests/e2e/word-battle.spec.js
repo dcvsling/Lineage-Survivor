@@ -58,6 +58,7 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
     await page.getByRole('button',{name:'穿精進 · 直線傷害 2'}).click();
     await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 2 名');
     await expect(page.locator('#remaining')).toHaveText('敵人 1');
+    await expect(page.locator('#pierce-preview')).toBeHidden();
     await expect(page.locator('[data-word=slash]')).toBeEnabled();
     await expect.poll(()=>page.evaluate(()=>Object.keys(window.wordGlyphs).sort())).toEqual(['暮','狼','影','斬','穿'].sort());
     const glyphs=await page.evaluate(()=>window.wordGlyphs);
@@ -1189,9 +1190,16 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
 for(const viewport of [{width:390,height:780},{width:844,height:390}]){
   test.describe('optional pierce preview '+viewport.width,()=>{
     test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
-    test('normal entry previews current target, updates after burn kill, hides on switch and preserves saves',async({page},testInfo)=>{
+    test('normal entry previews before switching, updates after burn kill, allows touch movement and preserves saves',async({page},testInfo)=>{
       await page.setViewportSize(viewport);
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        const native=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...args){
+          if(this.canvas.id==='arena'&&text==='暮')window.previewPlayerY=y;
+          return native.call(this,text,x,y,...args);
+        };
+      });
       await page.clock.install();await page.goto('/');
       await page.evaluate(({key,primary,backup})=>{localStorage.setItem(key,primary);localStorage.setItem(key+'-backup',backup);},{key,primary,backup});
       await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
@@ -1202,17 +1210,41 @@ for(const viewport of [{width:390,height:780},{width:844,height:390}]){
       await expect(option).not.toBeChecked();await option.check();
       await page.locator('#start').tap();await expect(preview).toBeHidden();
       await page.clock.runFor(800);await page.locator('[data-focus=burn]').tap();
-      await page.clock.runFor(750);await expect(preview).toBeHidden();
+      await page.clock.runFor(750);
+      await expect(page.locator('#active')).toContainText('目前：燃');
       await expect(page.locator('#burn-state')).toContainText('剩餘 3 跳');
+      await expect(preview).toContainText('穿預覽：此刻瞄準：狼 2 HP；穿每擊 1；此刻可命中 2 名（施放時重算）');
+      await page.clock.runFor(450);
+      await expect(page.locator('#remaining')).toHaveText('敵人 2');
+      await expect(page.locator('#active')).toContainText('目前：燃');
+      await expect(preview).toContainText('此刻可命中 1 名');
+      await testInfo.attach('pierce-before-switch-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       const cooldown=await page.locator('#shared-cooldown').textContent();
       await page.locator('[data-word=pierce]').tap();
       await expect(page.locator('#shared-cooldown')).toHaveText(cooldown);
-      await expect(preview).toContainText('此刻瞄準：狼 2 HP；穿每擊 1；此刻可命中 2 名');
-      await page.clock.runFor(450);
-      await expect(page.locator('#remaining')).toHaveText('敵人 2');
-      await expect(preview).toContainText('此刻可命中 1 名');
-      await testInfo.attach('pierce-preview-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
-      await page.locator('[data-word=slash]').tap();await expect(preview).toBeHidden();
+      await page.clock.runFor(1000);
+      await expect(page.locator('#last')).toHaveText('最近施放：穿 命中 1 名');
+      await page.locator('[data-word=slash]').tap();
+      await expect(preview).toBeVisible();
+      await preview.scrollIntoViewIfNeeded();
+      const down=page.locator('[data-dir=down]');
+      await expect(preview).toBeInViewport();
+      await expect(down).toBeInViewport();
+      await expect(page.locator('[data-word=pierce]')).toBeInViewport();
+      const b=await down.boundingBox();expect(b).not.toBeNull();
+      const y=await page.evaluate(()=>window.previewPlayerY);
+      const client=await page.context().newCDPSession(page);
+      try{
+        await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+b.width/2,y:b.y+b.height/2}]});
+        await page.clock.runFor(100);
+        expect(await page.evaluate(()=>window.previewPlayerY)).toBeGreaterThan(y);
+        await expect(preview).toBeInViewport();
+        await expect(page.locator('#active')).toContainText('目前：斬');
+        await client.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        const released=await page.evaluate(()=>window.previewPlayerY);
+        await page.clock.runFor(100);
+        expect(await page.evaluate(()=>window.previewPlayerY)).toBe(released);
+      }finally{await client.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]}).catch(()=>{});await client.detach();}
       const stored=()=>page.evaluate(key=>[localStorage.getItem(key),localStorage.getItem(key+'-backup')],key);
       expect(await stored()).toEqual([primary,backup]);
       await page.getByRole('link',{name:'返回原版營地'}).tap();

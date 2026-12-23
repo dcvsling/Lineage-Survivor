@@ -859,3 +859,26 @@ test('pierce preview preserves nearest tie order and reports an out-of-range mis
   game.enemies[0].x=game.player.x+150;game.enemies[1].x=game.player.x+160;game.enemies[1].y=game.player.y;
   assert.equal(game.piercePreview().count,0);
 });
+
+test('classic burn focus can read pierce preview before changing active skill',()=>{
+  for(const hz of [20,60,120]){
+    const game=new WordBattle(),dt=1/hz;
+    advance(game,.8);
+    assert.equal(game.canSelect('pierce'),false);
+    assert.equal(game.choose('burn'),true);
+    for(let i=0;i<Math.round(hz*.75);i++)game.update(dt);
+    assert.equal(game.canSelect('pierce'),true);
+    assert.equal(game.combat.word,'burn');
+    const before=JSON.stringify({combat:game.combat,player:game.player,enemies:game.enemies,cast:game.lastCast});
+    assert.equal(game.piercePreview().count,2);
+    assert.equal(JSON.stringify({combat:game.combat,player:game.player,enemies:game.enemies,cast:game.lastCast}),before);
+    for(let i=0;i<Math.round(hz*.45);i++)game.update(dt);
+    assert.equal(game.combat.word,'burn');
+    assert.equal(game.piercePreview().count,1);
+    const cooldown=game.combat.cooldown;
+    assert.equal(game.select('pierce'),true);
+    assert.equal(game.combat.cooldown,cooldown);
+    for(let i=0;i<hz*2&&game.lastCast?.word!=='pierce';i++)game.update(dt);
+    assert.deepEqual(game.lastCast,{word:'pierce',count:1});
+  }
+});
