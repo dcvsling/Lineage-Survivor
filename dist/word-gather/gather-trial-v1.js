@@ -31,8 +31,25 @@ function render(){
     const {x,y,angle}=game.effect;ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle='#8ce8ee44';ctx.fillRect(0,-9,126,18);ctx.restore();
     glyph('穿',x+Math.cos(angle)*70,y+Math.sin(angle)*70-23,'#8ce8ee',28);
   }
-  for(const e of game.enemies){glyph('狼',e.x,e.y,e.hit>0?'#ffd580':'#ffab9b');if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<28)circle(e.x,e.y,13,'#ffa166');}
+  // Crowding is the mechanic; don't let overlapping glyphs erase a target.
+  // Draw a real-position dot and a leader only when a glyph needs displacement.
+  // Hit geometry and contact rings stay at the ECS coordinates.
+  const occupied=[{x:game.player.x,y:game.player.y}];
+  if(game.center)occupied.push({x:game.center.x,y:Math.max(16,game.center.y-37)});
+  for(const e of game.enemies){
+    const candidates=[[0,0],[0,32],[0,-32],[32,0],[-32,0],[32,32],[-32,32],[32,-32],[-32,-32]]
+      .map(([dx,dy])=>({x:Math.max(16,Math.min(304,e.x+dx)),y:Math.max(16,Math.min(204,e.y+dy))}));
+    const clearance=p=>Math.min(...occupied.map(q=>Math.hypot(p.x-q.x,p.y-q.y)));
+    const label=candidates.find(p=>clearance(p)>=30)??candidates.reduce((a,b)=>clearance(a)>=clearance(b)?a:b);
+    occupied.push(label);
+    if(Math.hypot(label.x-e.x,label.y-e.y)>1){
+      ctx.strokeStyle='#ffab9b';ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(e.x,e.y);ctx.lineTo(label.x,label.y);ctx.stroke();
+      ctx.fillStyle='#ffab9b';ctx.beginPath();ctx.arc(e.x,e.y,2,0,Math.PI*2);ctx.fill();
+    }
+    glyph('狼',label.x,label.y,e.hit>0?'#ffd580':'#ffab9b');
+  }
   glyph('暮',game.player.x,game.player.y,'#a7f3a4');
+  for(const e of game.enemies)if(Math.hypot(e.x-game.player.x,e.y-game.player.y)<28)circle(e.x,e.y,13,'#ffa166');
   const busy=['ready','running'].includes(game.phase);
   $('wait').disabled=$('gather').disabled=$('scene').disabled=$('mirror').disabled=busy;
   $('life').textContent='生命 '+game.player.hp+'/6';
