@@ -41,6 +41,31 @@ test.describe('optional gather trial',()=>{
       });
       expect(new Set(masks.slice(0,4)).size).toBe(4);
       for(const m of masks.slice(0,4)){expect(m).not.toBe(masks[4]);expect(m).not.toBe(masks[5]);}
+      // Native Chromium touch movement, release and cancel in the moving fixture.
+      await page.locator('#scene').selectOption('safe');
+      await page.getByRole('button',{name:'聚後穿'}).tap();
+      await page.clock.runFor(1250);
+      const client=await page.context().newCDPSession(page);
+      const pos=()=>page.evaluate(()=>window.glyphs['暮']);
+      const move=page.getByRole('button',{name:'向下'});
+      await move.scrollIntoViewIfNeeded();
+      const box=await move.boundingBox();
+      const point={x:box.x+box.width/2,y:box.y+box.height/2};
+      const dispatch=(type,points=[])=>client.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+      const initial=await pos();
+      await dispatch('touchStart',[point]);await page.clock.runFor(160);
+      expect((await pos()).y).toBeGreaterThan(initial.y+5);
+      await dispatch('touchEnd');await page.clock.runFor(32);
+      const released=await pos();await page.clock.runFor(100);
+      expect((await pos()).y).toBeCloseTo(released.y,4);
+      await dispatch('touchStart',[point]);await page.clock.runFor(100);
+      expect((await pos()).y).toBeGreaterThan(released.y+3);
+      await dispatch('touchCancel');await page.clock.runFor(32);
+      const cancelled=await pos();await page.clock.runFor(100);
+      expect((await pos()).y).toBeCloseTo(cancelled.y,4);
+      await page.clock.runFor(1000);
+      await expect(page.locator('#result')).toContainText('穿 命中');
+      await client.detach();
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
       expect(await stored()).toEqual([primary,backup]);
       await page.clock.resume();await page.getByRole('link',{name:'返回字戰選擇'}).tap();
