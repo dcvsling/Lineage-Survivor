@@ -1,0 +1,77 @@
+import {test,expect} from '@playwright/test';
+const primary='{"version":2,"equipment":{"weapon":2,"armor":1,"boots":0},"gold":123,"best":90,"wins":0,"relic":"none"}';
+const backup='{ "version":2, "equipment":{"weapon":1,"armor":0,"boots":0},"gold":45,"best":60,"wins":0,"relic":"none" }';
+test.describe('optional gather trial',()=>{
+  test.use({isMobile:true,hasTouch:true,deviceScaleFactor:2});
+  for(const viewport of [{width:390,height:780},{width:844,height:390}]){
+    test('camp gather geometry and saves '+viewport.width,async({page},testInfo)=>{
+      await page.setViewportSize(viewport);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        window.glyphs={};const fill=CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText=function(t,x,y,...args){
+          const result=fill.call(this,t,x,y,...args);
+          if(this.canvas.id==='gather-arena')window.glyphs[t]={x,y,size:parseFloat(this.font.match(/([\d.]+)px/)[1])*this.getTransform().a/devicePixelRatio};
+          return result;
+        };
+      });
+      await page.goto('/');
+      await page.evaluate(({primary,backup})=>{localStorage.setItem('lineage-survivor-v1',primary);localStorage.setItem('lineage-survivor-v1-backup',backup);},{primary,backup});
+      await page.reload();await expect(page.locator('#save-note')).toContainText('123 金幣');
+      await page.getByRole('link',{name:'字戰原型（獨立試玩，不寫入傳承）'}).tap();
+      await page.getByRole('link',{name:'聚合實驗（獨立試玩）'}).tap();
+      await expect(page).toHaveURL(/word-gather\/$/);
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
+      await page.getByRole('button',{name:'等待後穿'}).tap();
+      await page.clock.runFor(2600);
+      await expect(page.locator('#result')).toHaveText('穿 命中 1 名 · 生命 6/6');
+      await page.getByRole('button',{name:'聚後穿'}).tap();
+      await page.clock.runFor(1350);
+      await expect(page.locator('#state')).toContainText('聚 2 名');
+      await testInfo.attach('gather-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      await page.clock.runFor(1200);
+      await expect(page.locator('#result')).toHaveText('穿 命中 2 名 · 生命 6/6');
+      const glyphs=await page.evaluate(()=>window.glyphs);
+      for(const name of ['暮','狼','聚','穿'])expect(glyphs[name].size).toBeGreaterThanOrEqual(25);
+      const masks=await page.evaluate(()=>{
+        const c=document.createElement('canvas');c.width=c.height=48;
+        const g=c.getContext('2d');g.font='700 28px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
+        return ['暮','狼','聚','穿','\uFFFD','\u{10FFFF}'].map(ch=>{g.clearRect(0,0,48,48);g.fillText(ch,24,24);return Array.from(g.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');});
+      });
+      expect(new Set(masks.slice(0,4)).size).toBe(4);
+      for(const m of masks.slice(0,4)){expect(m).not.toBe(masks[4]);expect(m).not.toBe(masks[5]);}
+      // Native Chromium touch movement, release and cancel in the moving fixture.
+      await page.locator('#scene').selectOption('safe');
+      await page.getByRole('button',{name:'聚後穿'}).tap();
+      await page.clock.runFor(1250);
+      const client=await page.context().newCDPSession(page);
+      const pos=()=>page.evaluate(()=>window.glyphs['暮']);
+      const move=page.getByRole('button',{name:'向下'});
+      await move.scrollIntoViewIfNeeded();
+      const box=await move.boundingBox();
+      const point={x:box.x+box.width/2,y:box.y+box.height/2};
+      const dispatch=(type,points=[])=>client.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+      const initial=await pos();
+      await dispatch('touchStart',[point]);await page.clock.runFor(160);
+      expect((await pos()).y).toBeGreaterThan(initial.y+5);
+      await dispatch('touchEnd');await page.clock.runFor(32);
+      const released=await pos();await page.clock.runFor(100);
+      expect((await pos()).y).toBeCloseTo(released.y,4);
+      await dispatch('touchStart',[point]);await page.clock.runFor(100);
+      expect((await pos()).y).toBeGreaterThan(released.y+3);
+      await dispatch('touchCancel');await page.clock.runFor(32);
+      const cancelled=await pos();await page.clock.runFor(100);
+      expect((await pos()).y).toBeCloseTo(cancelled.y,4);
+      await page.clock.runFor(1000);
+      await expect(page.locator('#result')).toContainText('穿 命中');
+      await client.detach();
+      const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
+      expect(await stored()).toEqual([primary,backup]);
+      await page.clock.resume();await page.getByRole('link',{name:'返回字戰選擇'}).tap();
+      await page.getByRole('link',{name:'返回原版營地'}).tap();
+      await expect(page.locator('#save-note')).toContainText('123 金幣');
+      expect(await stored()).toEqual([primary,backup]);expect(errors).toEqual([]);
+    });
+  }
+});
