@@ -22,20 +22,25 @@ function render(){
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   ctx.setTransform(w/320,0,0,h/220,0,0);ctx.fillStyle='#0b130e';ctx.fillRect(0,0,320,220);
   ctx.strokeStyle='#20392a';ctx.lineWidth=.5;ctx.beginPath();for(let x=0;x<320;x+=20){ctx.moveTo(x,0);ctx.lineTo(x,220);}for(let y=0;y<220;y+=20){ctx.moveTo(0,y);ctx.lineTo(320,y);}ctx.stroke();
+  const pierce=game.effect?.word==='pierce'?{x:game.effect.x+Math.cos(game.effect.angle)*70,y:game.effect.y+Math.sin(game.effect.angle)*70-23}:null;
+  const gatherLabel=game.center?{x:game.center.x,y:Math.max(16,game.center.y-37)}:null;
+  // During the frozen result the attack takes precedence over a coincident label.
+  const showGatherLabel=gatherLabel&&(!pierce||Math.abs(gatherLabel.x-pierce.x)>=30||Math.abs(gatherLabel.y-pierce.y)>=30);
   if(game.center){
     const {x,y}=game.center;ctx.save();ctx.setLineDash([3,3]);circle(x,y,13,game.gather?'#b6b8ff':'#77799f');
     if(game.gather){ctx.strokeStyle='#b6b8ff';ctx.beginPath();for(const e of game.enemies)if(game.gather.deltas.has(e.ecsEntityId)){ctx.moveTo(e.x,e.y);ctx.lineTo(x,y);}ctx.stroke();}
-    ctx.restore();glyph('聚',x,Math.max(16,y-37),'#b6b8ff',28);
+    ctx.restore();if(showGatherLabel)glyph('聚',gatherLabel.x,gatherLabel.y,'#b6b8ff',28);
   }
   if(game.effect?.word==='pierce'){
     const {x,y,angle}=game.effect;ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle='#8ce8ee44';ctx.fillRect(0,-9,126,18);ctx.restore();
-    glyph('穿',x+Math.cos(angle)*70,y+Math.sin(angle)*70-23,'#8ce8ee',28);
+    glyph('穿',pierce.x,pierce.y,'#8ce8ee',28);
   }
   // Crowding is the mechanic; don't let overlapping glyphs erase a target.
   // Draw a real-position dot and a leader only when a glyph needs displacement.
   // Hit geometry and contact rings stay at the ECS coordinates.
   const occupied=[{x:game.player.x,y:game.player.y}];
-  if(game.center)occupied.push({x:game.center.x,y:Math.max(16,game.center.y-37)});
+  if(showGatherLabel)occupied.push(gatherLabel);
+  if(pierce)occupied.push(pierce);
   for(const e of game.enemies){
     const candidates=[[0,0],[0,32],[0,-32],[32,0],[-32,0],[32,32],[-32,32],[32,-32],[-32,-32]]
       .map(([dx,dy])=>({x:Math.max(16,Math.min(304,e.x+dx)),y:Math.max(16,Math.min(204,e.y+dy))}));
