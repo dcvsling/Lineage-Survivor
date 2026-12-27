@@ -8,10 +8,19 @@ test.describe('optional gather trial',()=>{
       await page.setViewportSize(viewport);
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
-        window.glyphs={};const fill=CanvasRenderingContext2D.prototype.fillText;
+        window.glyphs={};window.glyphFrame=[];
+        const rect=CanvasRenderingContext2D.prototype.fillRect;
+        CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
+          if(this.canvas.id==='gather-arena'&&x===0&&y===0&&w===320&&h===220){window.glyphs={};window.glyphFrame=[];}
+          return rect.call(this,x,y,w,h);
+        };
+        const fill=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(t,x,y,...args){
           const result=fill.call(this,t,x,y,...args);
-          if(this.canvas.id==='gather-arena')window.glyphs[t]={x,y,size:parseFloat(this.font.match(/([\d.]+)px/)[1])*this.getTransform().a/devicePixelRatio};
+          if(this.canvas.id==='gather-arena'){
+            const glyph={x,y,size:parseFloat(this.font.match(/([\d.]+)px/)[1])*this.getTransform().a/devicePixelRatio};
+            window.glyphs[t]=glyph;window.glyphFrame.push({t,...glyph});
+          }
           return result;
         };
       });
@@ -29,11 +38,23 @@ test.describe('optional gather trial',()=>{
       await page.getByRole('button',{name:'聚後穿'}).tap();
       await page.clock.runFor(1350);
       await expect(page.locator('#state')).toContainText('聚 2 名');
+      expect((await page.evaluate(()=>window.glyphs['聚'])).size).toBeGreaterThanOrEqual(25);
       await testInfo.attach('gather-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       await page.clock.runFor(1200);
       await expect(page.locator('#result')).toHaveText('穿 命中 2 名 · 生命 6/6');
       const glyphs=await page.evaluate(()=>window.glyphs);
-      for(const name of ['暮','狼','聚','穿'])expect(glyphs[name].size).toBeGreaterThanOrEqual(25);
+      for(const name of ['暮','狼','穿'])expect(glyphs[name].size).toBeGreaterThanOrEqual(25);
+      const resultLabels=async wolfCount=>{
+        const frame=await page.evaluate(()=>window.glyphFrame);
+        const pierce=frame.find(g=>g.t==='穿'),gather=frame.find(g=>g.t==='聚');
+        expect(pierce).toBeDefined();
+        if(gather)expect(Math.abs(gather.x-pierce.x)>=30||Math.abs(gather.y-pierce.y)>=30).toBe(true);
+        const wolves=frame.filter(g=>g.t==='狼');expect(wolves).toHaveLength(wolfCount);
+        return frame;
+      };
+      const basicResult=await resultLabels(2);
+      expect(basicResult.some(g=>g.t==='聚')).toBe(false);
+      await testInfo.attach('gather-result-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       const masks=await page.evaluate(()=>{
         const c=document.createElement('canvas');c.width=c.height=48;
         const g=c.getContext('2d');g.font='700 28px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
@@ -66,6 +87,16 @@ test.describe('optional gather trial',()=>{
       await page.clock.runFor(1000);
       await expect(page.locator('#result')).toContainText('穿 命中');
       await client.detach();
+      await resultLabels(3);
+      for(const mirror of [false,true]){
+        await page.locator('#scene').selectOption('aim');
+        await page.locator('#mirror').setChecked(mirror);
+        await page.getByRole('button',{name:'聚後穿'}).tap();
+        await page.clock.runFor(2600);
+        await expect(page.locator('#result')).toContainText('穿 命中');
+        await resultLabels(3);
+        await testInfo.attach('aim-result-'+viewport.width+'-'+mirror,{body:await page.screenshot(),contentType:'image/png'});
+      }
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
       expect(await stored()).toEqual([primary,backup]);
       await page.clock.resume();await page.getByRole('link',{name:'返回字戰選擇'}).tap();
