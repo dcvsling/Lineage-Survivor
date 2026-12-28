@@ -8,7 +8,7 @@ export class GatherTrial extends WordBattle {
     for(const e of this.enemies)this.world.destroyEntity(e.ecsEntityId);
     this.enemies=[];Object.assign(this.player,{x:140,y:110});
     this.wave=2;this.scene=scene;
-    Object.assign(this.combat,{focus:'slash',word:'pierce',cooldown:GATHER.cooldown});
+    Object.assign(this.combat,{focus:'slash',word:'pierce',cooldown:scene==='aim'?1.25:GATHER.cooldown});
     for(const [x,y,speed] of layouts[scene])this.spawn(x,y*(mirror===-1?-1:1),'wolf',9,speed);
     this.phase='idle';this.countdown=0;this.step=0;this.center=null;this.applied=0;this.attempted=false;
   }

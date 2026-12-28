@@ -97,6 +97,31 @@ test.describe('optional gather trial',()=>{
         await resultLabels(3);
         await testInfo.attach('aim-result-'+viewport.width+'-'+mirror,{body:await page.screenshot(),contentType:'image/png'});
       }
+      // The player starts moving only after the 300 ms pull has finished.
+      const aimClient=await page.context().newCDPSession(page);
+      for(const mirror of [false,true]){
+        await page.locator('#scene').selectOption('aim');
+        await page.locator('#mirror').setChecked(mirror);
+        const direction=page.getByRole('button',{name:mirror?'向下':'向上'});
+        for(const withGather of [false,true]){
+          await page.getByRole('button',{name:withGather?'聚後穿':'等待後穿'}).tap();
+          await page.clock.runFor(1650);
+          if(withGather)await expect(page.locator('#state')).toContainText('位移結束');
+          await direction.scrollIntoViewIfNeeded();
+          const b=await direction.boundingBox();
+          const point={x:b.x+b.width/2,y:b.y+b.height/2};
+          const initial=await pos();
+          await aimClient.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+          await page.clock.runFor(320);
+          const moved=await pos();
+          expect((moved.y-initial.y)*(mirror?1:-1)).toBeGreaterThan(15);
+          await aimClient.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await page.clock.runFor(650);
+          await expect(page.locator('#result')).toHaveText('穿 命中 '+(withGather?3:1)+' 名 · 生命 6/6');
+          await resultLabels(3);
+        }
+      }
+      await aimClient.detach();
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
       expect(await stored()).toEqual([primary,backup]);
       await page.clock.resume();await page.getByRole('link',{name:'返回字戰選擇'}).tap();
