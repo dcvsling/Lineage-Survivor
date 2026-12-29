@@ -55,8 +55,13 @@ function render(){
   if(showGatherLabel)occupied.push(gatherLabel);
   if(attackLabel)occupied.push(attackLabel);
   for(const e of game.enemies){
-    const candidates=[[0,0],[0,32],[0,-32],[32,0],[-32,0],[32,32],[-32,32],[32,-32],[-32,-32]]
-      .map(([dx,dy])=>({x:Math.max(16,Math.min(304,e.x+dx)),y:Math.max(16,Math.min(204,e.y+dy))}));
+    const offsets=[[0,0],[0,32],[0,-32],[32,0],[-32,0],[32,32],[-32,32],[32,-32],[-32,-32]];
+    // The aim fixture can compress three wolves onto one attack label.
+    // Try a wider ring only if all nearer labels are occupied.
+    if(game.scene==='aim')for(const radius of [48,64])for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4;offsets.push([radius*Math.cos(angle),radius*Math.sin(angle)]);
+    }
+    const candidates=offsets.map(([dx,dy])=>({x:Math.max(16,Math.min(304,e.x+dx)),y:Math.max(16,Math.min(204,e.y+dy))}));
     const clearance=p=>Math.min(...occupied.map(q=>Math.hypot(p.x-q.x,p.y-q.y)));
     const label=candidates.find(p=>clearance(p)>=30)??candidates.reduce((a,b)=>clearance(a)>=clearance(b)?a:b);
     occupied.push(label);
