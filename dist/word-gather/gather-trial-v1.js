@@ -1,4 +1,4 @@
-import {GatherTrial} from './gather-trial-v1-model.js';
+import {GatherTrial} from './gather-trial-v1-model.js?v=3';
 const $=id=>document.getElementById(id),canvas=$('gather-arena'),ctx=canvas.getContext('2d');
 let game=new GatherTrial(),previous=performance.now();
 const held=new Map(),keys=new Set(),dirs={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]},keyDir={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',a:'left',d:'right',w:'up',s:'down'};
