@@ -12,6 +12,10 @@ export class GatherTrial extends WordBattle {
     for(const [x,y,speed] of layouts[scene])this.spawn(x,y*(mirror===-1?-1:1),'wolf',9,speed);
     this.phase='idle';this.countdown=0;this.step=0;this.center=null;this.applied=0;this.attempted=false;
   }
+  chooseFinisher(word){
+    if(this.scene!=='aim'||this.phase==='done'||!['slash','pierce'].includes(word))return false;
+    this.combat.word=word;return true; // preselect only: preserve the first-cast cooldown
+  }
   start(withGather){
     if(this.phase!=='idle')return false;
     this.phase='ready';this.countdown=1.2;this.attempted=withGather;return true;

@@ -121,6 +121,38 @@ test.describe('optional gather trial',()=>{
           await resultLabels(3);
         }
       }
+      // Optional next-word choice is live after the pull and preserves the same first-cast time.
+      await page.locator('#scene').selectOption('aim');
+      await page.locator('#mirror').setChecked(false);
+      const slashButton=page.getByRole('button',{name:'斬（每擊 2）'});
+      const pierceButton=page.getByRole('button',{name:'穿（每擊 1）'});
+      await pierceButton.tap();
+      await page.getByRole('button',{name:'聚後穿'}).tap();
+      await page.clock.runFor(1650);
+      await expect(page.locator('#state')).toContainText('位移結束');
+      await slashButton.tap();
+      await expect(slashButton).toHaveAttribute('aria-pressed','true');
+      await page.clock.runFor(1000);
+      await expect(page.locator('#result')).toHaveText('斬 命中 3 名 · 生命 6/6');
+      const slashFrame=await page.evaluate(()=>window.glyphFrame);
+      expect(slashFrame.find(g=>g.t==='斬').size).toBeGreaterThanOrEqual(25);
+      expect(slashFrame.filter(g=>g.t==='狼')).toHaveLength(3);
+      await testInfo.attach('aim-slash-result-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      for(const word of ['slash','pierce']){
+        await (word==='slash'?slashButton:pierceButton).tap();
+        await page.getByRole('button',{name:word==='slash'?'聚後斬':'聚後穿'}).tap();
+        await page.clock.runFor(1650);
+        const left=page.getByRole('button',{name:'向左'});
+        await left.scrollIntoViewIfNeeded();const b=await left.boundingBox();
+        await aimClient.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+b.width/2,y:b.y+b.height/2}]});
+        await page.clock.runFor(500);
+        await aimClient.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await page.clock.runFor(700);
+        await expect(page.locator('#result')).toHaveText(word==='slash'?'斬 命中 0 名 · 生命 6/6':'穿 命中 1 名 · 生命 6/6');
+      }
+      await page.locator('#scene').selectOption('basic');
+      await expect(slashButton).toBeHidden();
+      await expect(page.getByRole('button',{name:'聚後穿'})).toBeVisible();
       await aimClient.detach();
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
       expect(await stored()).toEqual([primary,backup]);
