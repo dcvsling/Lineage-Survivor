@@ -84,3 +84,42 @@ test('aim: select slash or pierce after gathering without changing first cast ti
     const g=new GatherTrial(scene);assert.equal(g.chooseFinisher('slash'),false);assert.equal(g.combat.word,'pierce');
   }
 });
+
+test('gather displacement respects a rotated wall, slides along its face and clears its end',()=>{
+  // This is a collision-only fixture, not a playable combined skill.
+  // Static enemies and a wall with no damage tick during the 0.30 s pull.
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`expected ${a} near ${b}`);
+  for(const hz of [20,60,120])for(const angle of [0,Math.PI/4,Math.PI/2]){
+    for(const tangent of [0,50])for(const withWall of [false,true]){
+      const g=new GatherTrial(),dt=1/hz,c=Math.cos(angle),s=Math.sin(angle);
+      const wall={x:200,y:110,angle,remaining:2,untilTick:10};
+      const point=(n,t)=>({x:wall.x+n*c-t*s,y:wall.y+n*s+t*c});
+      const local=e=>[(e.x-wall.x)*c+(e.y-wall.y)*s,-(e.x-wall.x)*s+(e.y-wall.y)*c];
+      Object.assign(g.player,point(-40,tangent));
+      g.spawn(0,0,'wolf',9,0);
+      [point(-13,tangent),point(52,tangent+10),point(52,tangent+20)]
+        .forEach((p,i)=>Object.assign(g.enemies[i],p));
+      if(withWall)g.world.addComponent(g.playerId,'wordWall',wall);
+      assert.equal(g.start(true),true);
+      for(let i=0;i<2*hz&&g.phase==='ready';i++)g.update(dt);
+      assert.equal(g.applied,3);
+      const blocked=withWall&&tangent===0;
+      let frames=0;
+      while(g.gather&&frames<hz){
+        g.update(dt);frames++;
+        // The expanded normal face is at -12 (4 wall half-width + 8 radius).
+        // Check every step, not just the endpoint or subsequent attack hits.
+        if(blocked)assert.ok(local(g.enemies[0])[0]<=-12+1e-6);
+        assert.deepEqual(g.enemies.map(e=>e.hp),[9,9,9]);
+        assert.equal(g.player.hp,6);
+      }
+      assert.equal(g.gather,undefined);
+      assert.equal(frames,Math.round(.30*hz));
+      const [n,t]=local(g.enemies[0]);
+      near(n,blocked?-12:13);near(t,tangent+6); // tangential slide is retained
+      const [n1,t1]=local(g.enemies[1]),[n2,t2]=local(g.enemies[2]);
+      near(n1,39);near(n2,39);near(t1,tangent+10);near(t2,tangent+14);
+      assert.equal(g.lastCast,null);
+    }
+  }
+});
