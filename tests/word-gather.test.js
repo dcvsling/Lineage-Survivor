@@ -53,3 +53,34 @@ test('aim: after the pull, delayed directional choice can change actual pierce h
   for(const scene of ['basic','safe'])assert.equal(new GatherTrial(scene).combat.cooldown,1.05);
   assert.equal(new GatherTrial('aim').combat.cooldown,1.25);
 });
+
+test('aim: select slash or pierce after gathering without changing first cast time',()=>{
+  for(const hz of [20,60,120])for(const mirror of [-1,1])for(const delay of [.375,.45,.525,.60]){
+    const runChoice=(word,retreat)=>{
+      const g=new GatherTrial('aim',mirror),dt=1/hz;
+      assert.equal(g.start(true),true);
+      while(g.phase==='ready')g.update(dt);
+      let elapsed=0,selected=false;
+      while(g.phase==='running'&&elapsed<2){
+        if(!selected&&elapsed+1e-9>=delay){
+          assert.equal(g.gather,undefined);const cooldown=g.combat.cooldown;
+          assert.equal(g.chooseFinisher(word),true);assert.equal(g.combat.cooldown,cooldown);selected=true;
+        }
+        const ratio=Math.max(0,Math.min(elapsed+dt,delay+.5)-Math.max(elapsed,delay))/dt;
+        g.update(dt,{x:retreat?-ratio:0,y:0});elapsed+=dt;
+      }
+      assert.equal(selected,true);assert.equal(g.phase,'done');assert.equal(g.lastCast.word,word);
+      assert.equal(g.chooseFinisher(word==='slash'?'pierce':'slash'),false);
+      return g;
+    };
+    const slash=runChoice('slash',false),pierce=runChoice('pierce',false);
+    const farSlash=runChoice('slash',true),farPierce=runChoice('pierce',true);
+    assert.deepEqual([slash.lastCast.count,pierce.lastCast.count,farSlash.lastCast.count,farPierce.lastCast.count],[3,1,0,1]);
+    for(const g of [slash,pierce,farSlash,farPierce]){
+      assert.equal(g.player.hp,6);assert.equal(g.time,slash.time);
+    }
+  }
+  for(const scene of ['basic','safe']){
+    const g=new GatherTrial(scene);assert.equal(g.chooseFinisher('slash'),false);assert.equal(g.combat.word,'pierce');
+  }
+});

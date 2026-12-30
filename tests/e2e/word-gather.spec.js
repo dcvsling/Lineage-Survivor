@@ -58,10 +58,10 @@ test.describe('optional gather trial',()=>{
       const masks=await page.evaluate(()=>{
         const c=document.createElement('canvas');c.width=c.height=48;
         const g=c.getContext('2d');g.font='700 28px "Noto Sans CJK TC","Microsoft JhengHei","PingFang TC",sans-serif';g.textAlign='center';g.textBaseline='middle';
-        return ['暮','狼','聚','穿','\uFFFD','\u{10FFFF}'].map(ch=>{g.clearRect(0,0,48,48);g.fillText(ch,24,24);return Array.from(g.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');});
+        return ['暮','狼','聚','穿','斬','\uFFFD','\u{10FFFF}'].map(ch=>{g.clearRect(0,0,48,48);g.fillText(ch,24,24);return Array.from(g.getImageData(0,0,48,48).data.filter((_,i)=>i%4===3)).join(',');});
       });
-      expect(new Set(masks.slice(0,4)).size).toBe(4);
-      for(const m of masks.slice(0,4)){expect(m).not.toBe(masks[4]);expect(m).not.toBe(masks[5]);}
+      expect(new Set(masks.slice(0,5)).size).toBe(5);
+      for(const m of masks.slice(0,5)){expect(m).not.toBe(masks[5]);expect(m).not.toBe(masks[6]);}
       // Native Chromium touch movement, release and cancel in the moving fixture.
       await page.locator('#scene').selectOption('safe');
       await page.getByRole('button',{name:'聚後穿'}).tap();
@@ -94,7 +94,8 @@ test.describe('optional gather trial',()=>{
         await page.getByRole('button',{name:'聚後穿'}).tap();
         await page.clock.runFor(2600);
         await expect(page.locator('#result')).toContainText('穿 命中');
-        await resultLabels(3);
+        const frame=await resultLabels(3),pierce=frame.find(g=>g.t==='穿');
+        for(const wolf of frame.filter(g=>g.t==='狼'))expect(Math.hypot(wolf.x-pierce.x,wolf.y-pierce.y)).toBeGreaterThanOrEqual(28);
         await testInfo.attach('aim-result-'+viewport.width+'-'+mirror,{body:await page.screenshot(),contentType:'image/png'});
       }
       // The player starts moving only after the 300 ms pull has finished.
@@ -121,6 +122,40 @@ test.describe('optional gather trial',()=>{
           await resultLabels(3);
         }
       }
+      // Optional next-word choice is live after the pull and preserves the same first-cast time.
+      await page.locator('#scene').selectOption('aim');
+      await page.locator('#mirror').setChecked(false);
+      const slashButton=page.getByRole('button',{name:'斬（每擊 2）'});
+      const pierceButton=page.getByRole('button',{name:'穿（每擊 1）'});
+      await pierceButton.tap();
+      await page.getByRole('button',{name:'聚後穿'}).tap();
+      await page.clock.runFor(1650);
+      await expect(page.locator('#state')).toContainText('位移結束');
+      await slashButton.tap();
+      await expect(slashButton).toHaveAttribute('aria-pressed','true');
+      await page.clock.runFor(1000);
+      await expect(page.locator('#result')).toHaveText('斬 命中 3 名 · 生命 6/6');
+      const slashFrame=await page.evaluate(()=>window.glyphFrame);
+      expect(slashFrame.find(g=>g.t==='斬').size).toBeGreaterThanOrEqual(25);
+      const slashGlyph=slashFrame.find(g=>g.t==='斬'),slashWolves=slashFrame.filter(g=>g.t==='狼');
+      expect(slashWolves).toHaveLength(3);
+      for(const wolf of slashWolves)expect(Math.hypot(wolf.x-slashGlyph.x,wolf.y-slashGlyph.y)).toBeGreaterThanOrEqual(28);
+      await testInfo.attach('aim-slash-result-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
+      for(const word of ['slash','pierce']){
+        await (word==='slash'?slashButton:pierceButton).tap();
+        await page.getByRole('button',{name:word==='slash'?'聚後斬':'聚後穿'}).tap();
+        await page.clock.runFor(1650);
+        const left=page.getByRole('button',{name:'向左'});
+        await left.scrollIntoViewIfNeeded();const b=await left.boundingBox();
+        await aimClient.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:b.x+b.width/2,y:b.y+b.height/2}]});
+        await page.clock.runFor(500);
+        await aimClient.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await page.clock.runFor(700);
+        await expect(page.locator('#result')).toHaveText(word==='slash'?'斬 命中 0 名 · 生命 6/6':'穿 命中 1 名 · 生命 6/6');
+      }
+      await page.locator('#scene').selectOption('basic');
+      await expect(slashButton).toBeHidden();
+      await expect(page.getByRole('button',{name:'聚後穿'})).toBeVisible();
       await aimClient.detach();
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
       expect(await stored()).toEqual([primary,backup]);
