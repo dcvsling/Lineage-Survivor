@@ -86,6 +86,30 @@ test.describe('compact landscape gather without scrolling',()=>{
         await expect(page.locator('#result')).toHaveText(word==='slash'?'斬 命中 0 名 · 生命 6/6':'穿 命中 1 名 · 生命 6/6');
         expect(await scroll()).toEqual(origin);
       }
+      // In-flight decision: start with slash, retreat after the pull, then
+      // choose pierce before the same first cast. No auto-scroll or restart.
+      await tap('[data-finisher=slash]');
+      await tap('#gather');await page.clock.runFor(1650);await visible(true);
+      await expect(page.locator('#state')).toContainText('位移結束');
+      const beforeRetreat=await position();
+      await dispatch('touchStart',[await point('[data-dir=left]')]);
+      await page.clock.runFor(500);
+      await dispatch('touchEnd');await page.clock.runFor(16);
+      const retreated=await position();
+      expect(retreated.x).toBeLessThan(beforeRetreat.x-30);
+      const remaining=async()=>Number((await page.locator('#time').innerText()).match(/冷卻 ([\\d.]+) 秒/)?.[1]);
+      const beforeSwitch=await remaining();
+      expect(beforeSwitch).toBeGreaterThan(0);
+      await tap('[data-finisher=pierce]');
+      await expect(page.locator('[data-finisher=pierce]')).toHaveAttribute('aria-pressed','true');
+      await expect(page.locator('#time')).toContainText('穿冷卻');
+      await expect(page.locator('#state')).toContainText('位移結束');
+      expect(await remaining()).toBeLessThanOrEqual(beforeSwitch);
+      expect((await position()).x).toBeCloseTo(retreated.x,4);
+      await visible(true);
+      await page.clock.runFor(700);
+      await expect(page.locator('#result')).toHaveText('穿 命中 1 名 · 生命 6/6');
+      expect(await scroll()).toEqual(origin);
       await testInfo.attach('compact-result-'+viewport.width,{body:await page.screenshot(),contentType:'image/png'});
       await client.detach();
       const stored=()=>page.evaluate(()=>[localStorage.getItem('lineage-survivor-v1'),localStorage.getItem('lineage-survivor-v1-backup')]);
