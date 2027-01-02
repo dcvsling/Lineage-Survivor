@@ -97,7 +97,7 @@ test.describe('compact landscape gather without scrolling',()=>{
       await dispatch('touchEnd');await page.clock.runFor(16);
       const retreated=await position();
       expect(retreated.x).toBeLessThan(beforeRetreat.x-30);
-      const remaining=async()=>Number((await page.locator('#time').innerText()).match(/冷卻 ([\\d.]+) 秒/)?.[1]);
+      const remaining=async()=>Number((await page.locator('#time').innerText()).match(/冷卻 ([0-9]+(?:[.][0-9]+)?) 秒/)?.[1]);
       const beforeSwitch=await remaining();
       expect(beforeSwitch).toBeGreaterThan(0);
       await tap('[data-finisher=pierce]');
